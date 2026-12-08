@@ -1,3 +1,5 @@
+name: bocho
+
 # 로컬 개발용 인프라: MySQL, Redis, Kafka(KRaft), Kafka UI
 # 실행: cp .env.example .env && docker compose up -d
 
