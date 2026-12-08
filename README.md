@@ -64,7 +64,7 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
    └──────────────┴──────────────┴──────────────┘
         ▲ 매초 "score ≤ 지금"만 앞에서 꺼냄 (최대 500개)
         │
- [스케줄러] ─ SET bocho:lock:scheduler NX PX 30000 ─▶ 락을 얻은 인스턴스 하나만 실행
+ [스케줄러] ─ SET bocho:lock:scheduler <토큰> EX 30 NX ─▶ 락을 얻은 인스턴스 하나만 실행
         │
         ├─ DB에서 모니터 정보 조회 → check.request 발행 (키 = monitorId, Webhook URL 제외)
         └─ 발행 성공 → score = 지금 + 주기 / 실패 → score 유지(다음 차례 재시도)
