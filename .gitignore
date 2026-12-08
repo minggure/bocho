@@ -35,3 +35,6 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Docker 환경변수 (비밀번호 포함, 커밋 금지) ###
+.env

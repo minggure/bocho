@@ -8,10 +8,10 @@
 |---|---|---|
 | Language | Java 21 | 적용 |
 | Framework | Spring Boot 4.2 (Gradle Kotlin DSL) | 적용 |
-| Database | MySQL | 도입 예정 |
-| Cache / Lock | Redis | 도입 예정 |
-| Messaging | Kafka (KRaft) | 도입 예정 |
-| Infra | Docker / docker-compose | 도입 예정 |
+| Database | MySQL 8.4 | 적용 |
+| Cache / Lock | Redis 8 | 적용 |
+| Messaging | Kafka 4 (KRaft) | 적용 |
+| Infra | Docker / docker-compose | 적용 |
 | Frontend | React (Vite) | 도입 예정 |
 
 ## 아키텍처
@@ -57,8 +57,28 @@ flowchart LR
 
 ## 실행
 
+사전 준비: Docker Desktop, JDK 21
+
 ```bash
+# 1. 환경변수 파일 만들기 (필요하면 비밀번호 수정)
+cp .env.example .env
+
+# 2. 인프라 실행 (MySQL, Redis, Kafka, Kafka UI)
+docker compose up -d
+
+# 3. 앱 실행
 ./gradlew bootRun   # Windows: gradlew.bat bootRun
 ```
 
-기본 포트: 8080
+- 상태 확인: http://localhost:8080/actuator/health
+- 테스트(`./gradlew build`)는 Testcontainers가 컨테이너를 직접 띄우므로 `docker compose`를 켜지 않아도 됩니다 (Docker만 실행 중이면 됨).
+
+### 포트
+
+| 서비스 | 호스트 포트 | 비고 |
+|---|---|---|
+| Bocho 앱 | 8080 | |
+| MySQL | 3307 | 로컬 MySQL(3306)과 충돌하지 않도록 3307 사용 |
+| Redis | 6379 | |
+| Kafka | 9092 | 컨테이너끼리는 `kafka:29092` |
+| Kafka UI | 8089 | http://localhost:8089 |
