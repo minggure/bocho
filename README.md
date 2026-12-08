@@ -70,7 +70,10 @@ docker compose up -d
 ./gradlew bootRun   # Windows: gradlew.bat bootRun
 ```
 
+- API 문서 (Swagger UI): http://localhost:8080/swagger-ui.html
+- OpenAPI 스펙(JSON): http://localhost:8080/v3/api-docs
 - 상태 확인: http://localhost:8080/actuator/health
+- DB 테이블은 앱 시작 시 Flyway(`src/main/resources/db/migration`)가 만듭니다.
 - 테스트(`./gradlew build`)는 Testcontainers가 컨테이너를 직접 띄우므로 `docker compose`를 켜지 않아도 됩니다 (Docker만 실행 중이면 됨).
 
 ### 포트
@@ -82,3 +85,17 @@ docker compose up -d
 | Redis | 6379 | |
 | Kafka | 9092 | 컨테이너끼리는 `kafka:29092` |
 | Kafka UI | 8089 | http://localhost:8089 |
+
+## API
+
+자세한 요청·응답 형식은 Swagger UI에서 확인하고 바로 실행해 볼 수 있습니다.
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| POST | `/api/monitors` | 모니터 등록 |
+| GET | `/api/monitors?page=0&size=20` | 모니터 목록 (최신 등록순) |
+| GET | `/api/monitors/{id}` | 모니터 상세 |
+| PUT | `/api/monitors/{id}` | 모니터 수정 |
+| DELETE | `/api/monitors/{id}` | 모니터 삭제 |
+| PATCH | `/api/monitors/{id}/pause` | 일시정지 |
+| PATCH | `/api/monitors/{id}/resume` | 재개 |
