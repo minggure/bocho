@@ -1,5 +1,6 @@
 package com.bocho.monitor;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -16,8 +17,11 @@ public class MonitorService {
 
 	private final MonitorRepository monitorRepository;
 
-	public MonitorService(MonitorRepository monitorRepository) {
+	private final ApplicationEventPublisher eventPublisher;
+
+	public MonitorService(MonitorRepository monitorRepository, ApplicationEventPublisher eventPublisher) {
 		this.monitorRepository = monitorRepository;
+		this.eventPublisher = eventPublisher;
 	}
 
 	@Transactional
@@ -25,7 +29,10 @@ public class MonitorService {
 		Monitor monitor = new Monitor(request.name(), request.type(), request.target(), request.intervalSeconds(),
 				request.timeoutSecondsOrDefault(), request.expectedStatusMinOrDefault(),
 				request.expectedStatusMaxOrDefault(), blankToNull(request.discordWebhookUrl()));
-		return MonitorResponse.from(this.monitorRepository.save(monitor));
+		Monitor saved = this.monitorRepository.save(monitor);
+		// 등록 즉시 첫 체크 (스케줄 반영은 커밋 뒤에 일어남)
+		this.eventPublisher.publishEvent(MonitorScheduleEvent.scheduleNow(saved));
+		return MonitorResponse.from(saved);
 	}
 
 	/** 최신 등록순(id 내림차순) */
@@ -41,15 +48,20 @@ public class MonitorService {
 
 	/**
 	 * 전체 수정. Webhook은 예외: 보내지 않으면(null) 기존 값 유지, 빈 문자열이면 삭제.
+	 * 활성 모니터의 주기가 바뀌면 "지금 + 새 주기"로 스케줄을 다시 잡고, 그 외 수정은 스케줄을 유지한다.
 	 */
 	@Transactional
 	public MonitorResponse update(Long id, MonitorRequest request) {
 		Monitor monitor = find(id);
+		int previousInterval = monitor.getIntervalSeconds();
 		monitor.changeSettings(request.name(), request.type(), request.target(), request.intervalSeconds(),
 				request.timeoutSecondsOrDefault(), request.expectedStatusMinOrDefault(),
 				request.expectedStatusMaxOrDefault());
 		if (request.discordWebhookUrl() != null) {
 			monitor.changeDiscordWebhookUrl(blankToNull(request.discordWebhookUrl()));
+		}
+		if (monitor.isEnabled() && monitor.getIntervalSeconds() != previousInterval) {
+			this.eventPublisher.publishEvent(MonitorScheduleEvent.reschedule(monitor));
 		}
 		return flushAndRespond(monitor);
 	}
@@ -57,19 +69,25 @@ public class MonitorService {
 	@Transactional
 	public void delete(Long id) {
 		this.monitorRepository.delete(find(id));
+		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
 	}
 
 	@Transactional
 	public MonitorResponse pause(Long id) {
 		Monitor monitor = find(id);
 		monitor.pause();
+		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
 		return flushAndRespond(monitor);
 	}
 
 	@Transactional
 	public MonitorResponse resume(Long id) {
 		Monitor monitor = find(id);
-		monitor.resume();
+		// 정지 상태에서 재개할 때만 즉시 체크. 이미 활성이면 기존 스케줄 유지
+		if (!monitor.isEnabled()) {
+			monitor.resume();
+			this.eventPublisher.publishEvent(MonitorScheduleEvent.scheduleNow(monitor));
+		}
 		return flushAndRespond(monitor);
 	}
 

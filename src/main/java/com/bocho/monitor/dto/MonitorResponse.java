@@ -41,10 +41,17 @@ public record MonitorResponse(
 				monitor.getStatus(), monitor.getCreatedAt(), monitor.getUpdatedAt());
 	}
 
-	/** https://discord.com/api/webhooks/{id}/{token} → https://discord.com/api/webhooks/****{token 끝 4자리} */
+	/**
+	 * https://discord.com/api/webhooks/{id}/{token} → https://discord.com/api/webhooks/****{token 끝 4자리}.
+	 * 쿼리(?thread_id=...)는 비밀이 아니므로 뒤에 그대로 붙인다.
+	 */
 	static String maskWebhook(String url) {
 		if (url == null) {
 			return null;
+		}
+		int queryIndex = url.indexOf('?');
+		if (queryIndex >= 0) {
+			return maskWebhook(url.substring(0, queryIndex)) + url.substring(queryIndex);
 		}
 		int pathIndex = url.indexOf(WEBHOOK_PATH);
 		String prefix = (pathIndex >= 0) ? url.substring(0, pathIndex + WEBHOOK_PATH.length()) : "";

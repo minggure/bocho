@@ -272,6 +272,54 @@ class MonitorApiTests {
 			.andExpect(content -> assertThat(content.getResponse().getContentAsString()).doesNotContain(WEBHOOK_TOKEN));
 	}
 
+	@ParameterizedTest
+	@CsvSource({ "https://discord.com/api/webhooks/123/abcDEF?thread_id=456, https://discord.com/api/webhooks/****cDEF?thread_id=456",
+			"https://discordapp.com/api/webhooks/1/tok_en-9?thread_id=1, https://discordapp.com/api/webhooks/****en-9?thread_id=1" })
+	void webhookWithThreadIdIsAccepted(String webhook, String masked) throws Exception {
+		create("""
+				{"name":"t","type":"PING","target":"8.8.8.8","intervalSeconds":60,"discordWebhookUrl":"%s"}"""
+			.formatted(webhook)).andExpect(status().isCreated())
+			.andExpect(jsonPath("$.discordWebhookMasked").value(masked));
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "https://discord.com/api/webhooks/123/abc?foo=1", "https://discord.com/api/webhooks/123/abc?thread_id=abc",
+			"https://discord.com/api/webhooks/123/abc?thread_id=", "https://discord.com/api/webhooks/123/abc?thread_id=1&foo=2",
+			"https://discord.com/api/webhooks/****cDEF?thread_id=456" })
+	void webhookWithOtherQueryIsRejected(String webhook) throws Exception {
+		create("""
+				{"name":"t","type":"PING","target":"8.8.8.8","intervalSeconds":60,"discordWebhookUrl":"%s"}"""
+			.formatted(webhook)).andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("discordWebhookUrl"));
+	}
+
+	// ---------- 스프링 기본 오류도 공통 형식 ----------
+
+	@Test
+	void methodNotAllowedUsesCommonErrorFormat() throws Exception {
+		this.mvc.perform(delete("/api/monitors"))
+			.andExpect(status().isMethodNotAllowed())
+			.andExpect(header().exists("Allow"))
+			.andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"))
+			.andExpect(jsonPath("$.message").value("지원하지 않는 HTTP 메서드입니다."))
+			.andExpect(jsonPath("$.fieldErrors", hasSize(0)));
+	}
+
+	@Test
+	void unsupportedMediaTypeUsesCommonErrorFormat() throws Exception {
+		this.mvc.perform(post("/api/monitors").contentType(MediaType.TEXT_PLAIN).content("hello"))
+			.andExpect(status().isUnsupportedMediaType())
+			.andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+	}
+
+	@Test
+	void unknownPathUsesCommonErrorFormat() throws Exception {
+		this.mvc.perform(get("/api/no-such-path"))
+			.andExpect(status().isNotFound())
+			.andExpect(jsonPath("$.code").value("NOT_FOUND"))
+			.andExpect(jsonPath("$.message").value("요청한 주소를 찾을 수 없습니다."));
+	}
+
 	// ---------- 404 ----------
 
 	@Test
@@ -287,7 +335,8 @@ class MonitorApiTests {
 		}
 		this.mvc.perform(get("/api/monitors/abc"))
 			.andExpect(status().isBadRequest())
-			.andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+			.andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+			.andExpect(jsonPath("$.fieldErrors[0].field").value("id"));
 	}
 
 	// ---------- Swagger ----------

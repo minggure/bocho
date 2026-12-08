@@ -19,9 +19,12 @@ import jakarta.validation.ConstraintValidatorContext;
  */
 public class MonitorRequestValidator implements ConstraintValidator<ValidMonitorRequest, MonitorRequest> {
 
-	/** https://discord.com/api/webhooks/{숫자 id}/{토큰} (discordapp.com도 허용) */
+	/**
+	 * https://discord.com/api/webhooks/{숫자 id}/{토큰} (discordapp.com도 허용).
+	 * 포럼 채널의 스레드로 보내는 {@code ?thread_id={숫자}} 쿼리만 허용한다.
+	 */
 	private static final Pattern DISCORD_WEBHOOK = Pattern
-		.compile("^https://(discord|discordapp)\\.com/api/webhooks/\\d+/[A-Za-z0-9_-]+$");
+		.compile("^https://(discord|discordapp)\\.com/api/webhooks/\\d+/[A-Za-z0-9_-]+(\\?thread_id=\\d+)?$");
 
 	@Override
 	public boolean isValid(MonitorRequest request, ConstraintValidatorContext context) {
@@ -50,7 +53,7 @@ public class MonitorRequestValidator implements ConstraintValidator<ValidMonitor
 		String webhook = request.discordWebhookUrl();
 		if (webhook != null && !webhook.isEmpty() && !DISCORD_WEBHOOK.matcher(webhook).matches()) {
 			valid = reject(context, "discordWebhookUrl",
-					"디스코드 Webhook URL(https://discord.com/api/webhooks/{id}/{token}) 형식이어야 합니다.");
+					"디스코드 Webhook URL(https://discord.com/api/webhooks/{id}/{token}, 선택: ?thread_id={숫자}) 형식이어야 합니다.");
 		}
 		return valid;
 	}

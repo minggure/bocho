@@ -30,6 +30,16 @@ spring:
 
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      # 모든 복제본에 저장된 뒤에 성공으로 본다
+      acks: all
+      properties:
+        # 재시도해도 같은 메시지가 두 번 저장되지 않게 (프로듀서 멱등성)
+        enable.idempotence: true
+        # Kafka가 죽었을 때 스케줄러가 오래 멈추지 않도록 대기 시간을 짧게
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
 
 management:
   endpoints:
@@ -45,3 +55,11 @@ springdoc:
     path: /swagger-ui.html
     operations-sorter: method
   default-produces-media-type: application/json
+
+bocho:
+  scheduler:
+    enabled: true
+    interval-ms: 1000
+    batch-size: 500
+    lock-ttl: 30s
+    send-timeout: 15s
