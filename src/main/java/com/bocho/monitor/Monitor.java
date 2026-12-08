@@ -3,9 +3,7 @@ package com.bocho.monitor;
 import java.time.LocalDateTime;
 
 import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
-import org.hibernate.type.SqlTypes;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -36,9 +34,8 @@ public class Monitor {
 	@Column(nullable = false, length = 100)
 	private String name;
 
-	// MySQL에서 Hibernate 기본값은 ENUM 컬럼이므로 VARCHAR 컬럼과 맞추기 위해 지정
+	// 이름("HTTP")으로 저장. 컬럼은 VARCHAR(10) (V1__create_monitor.sql)
 	@Enumerated(EnumType.STRING)
-	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 10)
 	private MonitorType type;
 
@@ -62,7 +59,6 @@ public class Monitor {
 	private boolean enabled;
 
 	@Enumerated(EnumType.STRING)
-	@JdbcTypeCode(SqlTypes.VARCHAR)
 	@Column(nullable = false, length = 10)
 	private MonitorStatus status;
 
