@@ -80,6 +80,10 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
 
 - **SSRF 차단**: 기본으로 내부 주소(localhost, 사설·루프백·링크 로컬 IP 등)는 확인하지 않는다. 등록 API는 내부 IP·localhost 직접 입력을 400으로 거절하고, 워커는 DNS로 푼 IP를 검사한 뒤 그 IP로만 접속한다(리다이렉트는 따라가지 않음). 개발할 때만 `.env`의 `BOCHO_ALLOW_PRIVATE_TARGETS=true`로 허용한다.
 
+### 결과처리기 동작 (구현됨)
+
+결과처리기는 `check.result`를 컨슈머 그룹 `bocho-processor`(컨슈머 3개)로 **묶음** 소비해 MySQL `check_result`에 INSERT 한 문장으로 저장하고(같은 `requestId`는 한 번만), Redis의 모니터별 연속 실패 횟수로 상태를 판정한다. **연속 3번 실패하면 DOWN**, DOWN 중 성공 1번이면 UP(복구)이며, 상태가 **바뀔 때만** 장애 이력(`incident`)을 열고 닫고 `monitor.status-changed`(키 = monitorId)에 이벤트를 발행한다. 첫 성공(UNKNOWN → UP)은 알리지 않고, `PING_UNAVAILABLE`과 늦게 도착한 결과는 판정에 쓰지 않는다. 이벤트는 상태 변경과 같은 트랜잭션으로 아웃박스 표(`status_event_outbox`)에 저장한 뒤 1초마다 Kafka로 보내므로, Kafka가 잠시 죽어도 사라지지 않는다. 확인 기록은 30일 뒤 매일 새벽 나눠서 삭제하고, 장애 이력은 영구 보관한다. 모니터 조회 응답에는 `lastCheckedAt`(마지막 확인), `statusChangedAt`(상태 변경 시각)이 들어 있다.
+
 ## 실행
 
 사전 준비: Docker Desktop, JDK 21

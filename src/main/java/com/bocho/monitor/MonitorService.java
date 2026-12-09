@@ -54,6 +54,8 @@ public class MonitorService {
 	public MonitorResponse update(Long id, MonitorRequest request) {
 		Monitor monitor = find(id);
 		int previousInterval = monitor.getIntervalSeconds();
+		MonitorType previousType = monitor.getType();
+		String previousTarget = monitor.getTarget();
 		monitor.changeSettings(request.name(), request.type(), request.target(), request.intervalSeconds(),
 				request.timeoutSecondsOrDefault(), request.expectedStatusMinOrDefault(),
 				request.expectedStatusMaxOrDefault());
@@ -63,6 +65,10 @@ public class MonitorService {
 		if (monitor.isEnabled() && monitor.getIntervalSeconds() != previousInterval) {
 			this.eventPublisher.publishEvent(MonitorScheduleEvent.reschedule(monitor));
 		}
+		if (monitor.getType() != previousType || !monitor.getTarget().equals(previousTarget)) {
+			// 감시 대상이 바뀌면 옛 대상의 연속 실패 횟수는 의미가 없다
+			this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
+		}
 		return flushAndRespond(monitor);
 	}
 
@@ -70,6 +76,7 @@ public class MonitorService {
 	public void delete(Long id) {
 		this.monitorRepository.delete(find(id));
 		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
+		this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
 	}
 
 	@Transactional
@@ -77,6 +84,7 @@ public class MonitorService {
 		Monitor monitor = find(id);
 		monitor.pause();
 		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
+		this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
 		return flushAndRespond(monitor);
 	}
 
@@ -87,6 +95,7 @@ public class MonitorService {
 		if (!monitor.isEnabled()) {
 			monitor.resume();
 			this.eventPublisher.publishEvent(MonitorScheduleEvent.scheduleNow(monitor));
+			this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
 		}
 		return flushAndRespond(monitor);
 	}

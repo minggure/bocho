@@ -26,6 +26,8 @@ public record MonitorResponse(
 				example = "https://discord.com/api/webhooks/****wxyz") String discordWebhookMasked,
 		@Schema(description = "false면 일시정지", example = "true") boolean enabled,
 		@Schema(description = "현재 상태 (API로 변경 불가)", example = "UNKNOWN") MonitorStatus status,
+		@Schema(description = "마지막 확인 시각. 아직 없으면 null") LocalDateTime lastCheckedAt,
+		@Schema(description = "상태가 마지막으로 바뀐 시각. 아직 없으면 null") LocalDateTime statusChangedAt,
 		LocalDateTime createdAt,
 		LocalDateTime updatedAt) {
 
@@ -38,7 +40,8 @@ public record MonitorResponse(
 		return new MonitorResponse(monitor.getId(), monitor.getName(), monitor.getType(), monitor.getTarget(),
 				monitor.getIntervalSeconds(), monitor.getTimeoutSeconds(), monitor.getExpectedStatusMin(),
 				monitor.getExpectedStatusMax(), webhook != null, maskWebhook(webhook), monitor.isEnabled(),
-				monitor.getStatus(), monitor.getCreatedAt(), monitor.getUpdatedAt());
+				monitor.getStatus(), monitor.getLastCheckedAt(), monitor.getStatusChangedAt(), monitor.getCreatedAt(),
+				monitor.getUpdatedAt());
 	}
 
 	/**

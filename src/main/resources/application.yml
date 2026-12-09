@@ -76,6 +76,19 @@ bocho:
     max-in-flight: 200
     stale-after: 60s
     stats-interval-ms: 10000
+  processor:
+    enabled: true
+    group-id: bocho-processor
+    concurrency: 3
+    # 연속 몇 번 실패하면 DOWN으로 볼지 (한 번 실패는 일시적 흔들림일 수 있어서 3번)
+    failure-threshold: 3
+    # 확인 기록 보관 일수 (장애 이력은 지우지 않음)
+    retention-days: 30
+    retention-cron: "0 30 3 * * *"
+    retention-chunk-size: 1000
+    outbox-interval-ms: 1000
+    ping-unavailable-warn-interval: 10m
+    stats-interval-ms: 10000
   security:
     # 내부 주소(localhost·사설 IP) 감시 허용. 기본 false(막음). 개발할 때만 .env에서 true
     allow-private-targets: ${BOCHO_ALLOW_PRIVATE_TARGETS:false}

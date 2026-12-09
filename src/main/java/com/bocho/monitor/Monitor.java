@@ -58,9 +58,16 @@ public class Monitor {
 	@Column(nullable = false)
 	private boolean enabled;
 
+	// 상태·확인 시각은 결과처리기(5단계)가 JDBC로 직접 바꾼다. JPA가 수정할 때 옛 값으로 덮어쓰지 않도록 updatable = false
 	@Enumerated(EnumType.STRING)
-	@Column(nullable = false, length = 10)
+	@Column(nullable = false, length = 10, updatable = false)
 	private MonitorStatus status;
+
+	@Column(insertable = false, updatable = false)
+	private LocalDateTime lastCheckedAt;
+
+	@Column(insertable = false, updatable = false)
+	private LocalDateTime statusChangedAt;
 
 	@CreationTimestamp
 	@Column(nullable = false, updatable = false)
@@ -148,6 +155,14 @@ public class Monitor {
 
 	public MonitorStatus getStatus() {
 		return this.status;
+	}
+
+	public LocalDateTime getLastCheckedAt() {
+		return this.lastCheckedAt;
+	}
+
+	public LocalDateTime getStatusChangedAt() {
+		return this.statusChangedAt;
 	}
 
 	public LocalDateTime getCreatedAt() {

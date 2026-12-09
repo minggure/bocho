@@ -83,6 +83,8 @@ class MonitorApiTests {
 			.andExpect(jsonPath("$.expectedStatusMax").value(299))
 			.andExpect(jsonPath("$.enabled").value(true))
 			.andExpect(jsonPath("$.status").value("UNKNOWN")) // status는 보내도 무시
+			.andExpect(jsonPath("$.lastCheckedAt").value(nullValue())) // 아직 확인 전 (5단계 결과처리기가 채움)
+			.andExpect(jsonPath("$.statusChangedAt").value(nullValue()))
 			.andExpect(jsonPath("$.hasDiscordWebhook").value(true))
 			.andExpect(jsonPath("$.discordWebhookMasked").value("https://discord.com/api/webhooks/****XYZ9"))
 			.andReturn();
