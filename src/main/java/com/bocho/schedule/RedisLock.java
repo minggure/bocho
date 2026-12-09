@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 /**
  * Redis 하나로 여러 앱 인스턴스 사이의 락을 잡는다 (분산 락).
  * <ul>
- * <li>획득: {@code SET key token NX PX ttl} — 키가 없을 때만 저장 + 만료 시간</li>
+ * <li>획득: {@code SET key token EX ttl NX} — 키가 없을 때만 저장 + 만료 시간(초).
+ * Spring Data Redis는 ttl이 초 단위로 떨어지면(기본 30s) EX로, 밀리초가 남으면 PX로 보낸다</li>
  * <li>해제: 값이 내 토큰과 같을 때만 삭제 (Lua 스크립트로 비교와 삭제를 한 번에)</li>
  * </ul>
  */

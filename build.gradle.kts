@@ -27,6 +27,8 @@ dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-flyway")
 	implementation("org.flywaydb:flyway-mysql")
 	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.1")
+	// 워커 HTTP 확인: 검사한 IP로만 접속하도록 DNS 해석을 바꿔 끼울 수 있다 (버전은 Spring Boot가 관리)
+	implementation("org.apache.httpcomponents.client5:httpclient5")
 	runtimeOnly("com.mysql:mysql-connector-j")
 
 	testImplementation("org.springframework.boot:spring-boot-starter-test")

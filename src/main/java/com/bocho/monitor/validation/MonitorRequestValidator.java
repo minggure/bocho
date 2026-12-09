@@ -2,6 +2,8 @@ package com.bocho.monitor.validation;
 
 import java.util.regex.Pattern;
 
+import com.bocho.common.net.CheckTarget;
+import com.bocho.common.net.TargetAddressPolicy;
 import com.bocho.monitor.MonitorType;
 import com.bocho.monitor.dto.MonitorRequest;
 
@@ -11,6 +13,7 @@ import jakarta.validation.ConstraintValidatorContext;
 /**
  * <ul>
  * <li>방식별 target 형식</li>
+ * <li>내부 주소 직접 입력 금지: IP 리터럴(사설·루프백 등)이나 localhost (설정으로 허용 가능). 도메인은 DNS 조회 없이 통과</li>
  * <li>timeoutSeconds &lt; intervalSeconds</li>
  * <li>HTTP: expectedStatusMin ≤ expectedStatusMax</li>
  * <li>discordWebhookUrl 형식 (빈 문자열은 허용 = 없음/삭제)</li>
@@ -26,6 +29,13 @@ public class MonitorRequestValidator implements ConstraintValidator<ValidMonitor
 	private static final Pattern DISCORD_WEBHOOK = Pattern
 		.compile("^https://(discord|discordapp)\\.com/api/webhooks/\\d+/[A-Za-z0-9_-]+(\\?thread_id=\\d+)?$");
 
+	private final TargetAddressPolicy addressPolicy;
+
+	/** 스프링이 검사기를 만들 때 빈을 넣어 준다 (SpringConstraintValidatorFactory) */
+	public MonitorRequestValidator(TargetAddressPolicy addressPolicy) {
+		this.addressPolicy = addressPolicy;
+	}
+
 	@Override
 	public boolean isValid(MonitorRequest request, ConstraintValidatorContext context) {
 		if (request == null) {
@@ -38,6 +48,10 @@ public class MonitorRequestValidator implements ConstraintValidator<ValidMonitor
 			String error = TargetFormat.validate(request.type(), request.target());
 			if (error != null) {
 				valid = reject(context, "target", error);
+			}
+			else if (this.addressPolicy.isBlockedLiteral(CheckTarget.parse(request.type(), request.target()).host())) {
+				valid = reject(context, "target",
+						"내부 주소(localhost, 사설·루프백 IP 등)는 감시할 수 없습니다. 공개된 도메인이나 IP를 입력하세요.");
 			}
 		}
 

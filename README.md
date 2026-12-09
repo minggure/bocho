@@ -74,6 +74,12 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
 - 앱이 시작될 때 DB 기준으로 스케줄을 다시 맞춘다. Redis가 비워져도 복구된다.
 - 앱을 여러 대 띄워도 Redis 분산 락 덕분에 같은 체크가 한 번만 발행된다.
 
+### 워커 동작 (구현됨)
+
+워커는 `check.request`를 컨슈머 그룹 `bocho-worker`(컨슈머 3개 = 파티션 3개)로 소비하고, 지시서 1장마다 **가상 스레드** 1개로 HTTP(GET, 응답 코드 범위)·TCP(포트 연결)·PING(OS `ping` 명령)을 확인한 뒤 결과를 `check.result`(키 = monitorId, JSON)에 발행한다. 동시에 최대 200건, 같은 모니터는 차례대로 처리하고, 느린 대상이 있어도 다른 모니터는 기다리지 않는다. 결과 저장·장애 판정은 하지 않는다(5단계). 형식이 깨졌거나 예정 시각보다 60초 넘게 지난 지시서는 건너뛰고, 처리 건수는 10초마다 한 줄로 로그에 남긴다.
+
+- **SSRF 차단**: 기본으로 내부 주소(localhost, 사설·루프백·링크 로컬 IP 등)는 확인하지 않는다. 등록 API는 내부 IP·localhost 직접 입력을 400으로 거절하고, 워커는 DNS로 푼 IP를 검사한 뒤 그 IP로만 접속한다(리다이렉트는 따라가지 않음). 개발할 때만 `.env`의 `BOCHO_ALLOW_PRIVATE_TARGETS=true`로 허용한다.
+
 ## 실행
 
 사전 준비: Docker Desktop, JDK 21

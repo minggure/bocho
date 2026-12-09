@@ -40,6 +40,12 @@ spring:
         max.block.ms: 5000
         request.timeout.ms: 5000
         delivery.timeout.ms: 10000
+    consumer:
+      # 워커 그룹이 처음 뜰 때 쌓여 있던 지시서부터 읽는다. 너무 오래된 것은 워커가 건너뛴다(bocho.worker.stale-after)
+      auto-offset-reset: earliest
+      properties:
+        # Kafka가 죽었을 때 컨슈머 3개가 재접속 WARN을 초마다 찍지 않도록 재시도 간격 상한을 10초로 (기본 1초)
+        reconnect.backoff.max.ms: 10000
 
 management:
   endpoints:
@@ -63,3 +69,13 @@ bocho:
     batch-size: 500
     lock-ttl: 30s
     send-timeout: 15s
+  worker:
+    enabled: true
+    group-id: bocho-worker
+    concurrency: 3
+    max-in-flight: 200
+    stale-after: 60s
+    stats-interval-ms: 10000
+  security:
+    # 내부 주소(localhost·사설 IP) 감시 허용. 기본 false(막음). 개발할 때만 .env에서 true
+    allow-private-targets: ${BOCHO_ALLOW_PRIVATE_TARGETS:false}
