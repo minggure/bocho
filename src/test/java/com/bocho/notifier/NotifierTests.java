@@ -55,11 +55,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 알림 테스트. 디스코드 대신 {@link FakeDiscordServer}로 보낸다(설정 discord-base-url).
- * 통보는 Kafka monitor.status-changed에 직접 넣는다. 재시도 간격은 짧게(0.1초부터).
+ * 통보는 Kafka monitor.status-changed에 직접 넣는다. 앱 시계는 12:30에 멈춰 있고, 재시도는 테스트가 시계를
+ * "다음 시도 시각"으로 옮겨서 일으킨다(실제로 기다리지 않음). 간격은 운영 값(1초부터 2배, 최대 30초), 재시도 기한만 3분.
  */
 @SpringBootTest(properties = { "bocho.scheduler.enabled=false", "bocho.notifier.enabled=true",
-		"bocho.notifier.max-attempts=4", "bocho.notifier.initial-backoff=100ms", "bocho.notifier.max-backoff=400ms",
-		"bocho.notifier.max-retry-after=2s", "bocho.notifier.request-timeout=2s" })
+		"bocho.notifier.retry-window=3m", "bocho.notifier.request-timeout=2s", "bocho.notifier.dispatch-interval-ms=100" })
 @Import(TestcontainersConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
 class NotifierTests {
@@ -69,6 +69,8 @@ class NotifierTests {
 	static final String WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/" + TOKEN;
 
 	static final FakeDiscordServer DISCORD;
+
+	static final Instant START = Instant.parse("2026-12-09T03:30:00Z");
 
 	static final OffsetDateTime NOON = OffsetDateTime.parse("2026-12-09T12:00:00+09:00");
 
@@ -121,11 +123,31 @@ class NotifierTests {
 	@Autowired
 	WebApplicationContext context;
 
+	@Autowired
+	MutableClock clock;
+
+	@Autowired
+	NotificationStore store;
+
+	@Autowired
+	DiscordMessages messages;
+
+	@Autowired
+	DiscordSender sender;
+
+	@Autowired
+	DeadLetterPublisher deadLetters;
+
+	@Autowired
+	NotifierProperties properties;
+
 	TopicReader dlq;
 
 	@BeforeEach
 	void setUp() {
 		DISCORD.reset();
+		this.clock.set(START);
+		this.jdbc.update("DELETE FROM notification WHERE status = 'PENDING'");
 		this.dlq = new TopicReader(this.kafka.getBootstrapServers(), KafkaTopics.MONITOR_STATUS_CHANGED_DLQ);
 	}
 
@@ -163,7 +185,7 @@ class NotifierTests {
 		assertThat(fields(upBody)).containsEntry("장애 시간", "4분 3초")
 			.containsEntry("복구 시각", "2026-12-09 12:04:03 (한국 시간)");
 
-		awaitRow(down.eventId());
+		awaitStatus(down.eventId(), "SENT");
 		assertThat(row(down.eventId())).containsEntry("status", "SENT")
 			.containsEntry("kind", "DOWN")
 			.containsEntry("attempts", 1);
@@ -198,7 +220,7 @@ class NotifierTests {
 		MonitorStatusChangedMessage marker = recovery(id, "중복", 10L); // 같은 칸이라 앞의 둘이 끝난 뒤 처리됨
 		send(marker);
 		assertThat(DISCORD.await(2, Duration.ofSeconds(20))).hasSize(2);
-		awaitRow(marker.eventId());
+		awaitStatus(marker.eventId(), "SENT");
 		assertThat(DISCORD.received()).hasSize(2); // DOWN 1 + 복구 1
 		assertThat(count("SELECT COUNT(*) FROM notification WHERE event_id = ?", down.eventId())).isEqualTo(1);
 	}
@@ -206,18 +228,17 @@ class NotifierTests {
 	// ---------- 재시도·포기·DLQ ----------
 
 	@Test
-	void retriesServerErrorThenSucceeds() throws Exception {
+	void retriesServerErrorWithGrowingGapThenSucceeds() throws Exception {
 		long id = createMonitor("500 두 번", WEBHOOK);
 		DISCORD.reply(500);
 		DISCORD.reply(502);
 		MonitorStatusChangedMessage down = down(id, "500 두 번", FailureReason.TIMEOUT, null);
 		send(down);
-		List<FakeDiscordServer.Received> got = DISCORD.await(3, Duration.ofSeconds(20));
-		assertThat(got).hasSize(3);
-		assertThat(gapMillis(got, 0)).isGreaterThanOrEqualTo(90); // 0.1초
-		assertThat(gapMillis(got, 1)).isGreaterThanOrEqualTo(190); // 0.2초 (2배)
-		awaitRow(down.eventId());
+		List<Duration> waits = drive(down.eventId(), null);
+		assertThat(waits).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2)); // 1초, 2초(2배)
+		assertThat(DISCORD.received()).hasSize(3);
 		assertThat(row(down.eventId())).containsEntry("status", "SENT").containsEntry("attempts", 3);
+		assertThat(row(down.eventId()).get("next_attempt_at")).isNull();
 	}
 
 	@Test
@@ -227,10 +248,7 @@ class NotifierTests {
 				Map.of());
 		MonitorStatusChangedMessage down = down(id, "429", FailureReason.TIMEOUT, null);
 		send(down);
-		List<FakeDiscordServer.Received> got = DISCORD.await(2, Duration.ofSeconds(20));
-		assertThat(got).hasSize(2);
-		assertThat(gapMillis(got, 0)).isGreaterThanOrEqualTo(780); // 디스코드가 말한 0.8초
-		awaitRow(down.eventId());
+		assertThat(drive(down.eventId(), null)).containsExactly(Duration.ofMillis(800)); // 디스코드가 말한 0.8초
 		assertThat(row(down.eventId())).containsEntry("status", "SENT").containsEntry("attempts", 2);
 	}
 
@@ -250,7 +268,7 @@ class NotifierTests {
 		assertThat((Integer) JsonPath.read(dead.value(), "$.attempts")).isEqualTo(1);
 		assertThat((Integer) JsonPath.read(dead.value(), "$.httpStatus")).isEqualTo(404);
 		assertThat((String) JsonPath.read(dead.value(), "$.error")).contains("HTTP 404").contains("Unknown Webhook");
-		awaitRow(down.eventId());
+		awaitStatus(down.eventId(), "FAILED");
 		assertThat(row(down.eventId())).containsEntry("status", "FAILED").containsEntry("attempts", 1);
 
 		// 로그·DLQ·기록 어디에도 Webhook 토큰이 없다
@@ -260,46 +278,139 @@ class NotifierTests {
 	}
 
 	@Test
-	void persistentServerErrorFailsAfterMaxAttemptsToDlq() throws Exception {
-		long id = createMonitor("계속 500", WEBHOOK);
-		for (int i = 0; i < 4; i++) {
-			DISCORD.reply(503);
-		}
-		MonitorStatusChangedMessage down = down(id, "계속 500", FailureReason.TIMEOUT, null);
+	void keepsRetryingForRetryWindowThenFailsToDlq() throws Exception {
+		long id = createMonitor("계속 503", hook(7001));
+		DISCORD.always("/7001/", 503, "");
+		MonitorStatusChangedMessage down = down(id, "계속 503", FailureReason.TIMEOUT, null);
 		send(down);
-		assertThat(this.dlq.await(r -> r.value().contains(down.eventId()), Duration.ofSeconds(20))).isPresent();
-		assertThat(DISCORD.received()).hasSize(4); // max-attempts=4
-		awaitRow(down.eventId());
-		assertThat(row(down.eventId())).containsEntry("status", "FAILED").containsEntry("attempts", 4);
+		List<Duration> waits = drive(down.eventId(), null);
+
+		// 1, 2, 4, 8, 16초 → 최대 30초 간격으로, 들어온 때(12:30:00)부터 3분(12:33:00)까지
+		assertThat(waits.subList(0, 8)).containsExactly(Duration.ofSeconds(1), Duration.ofSeconds(2),
+				Duration.ofSeconds(4), Duration.ofSeconds(8), Duration.ofSeconds(16), Duration.ofSeconds(30),
+				Duration.ofSeconds(30), Duration.ofSeconds(30));
+		assertThat(this.clock.instant()).isEqualTo(START.plus(Duration.ofMinutes(3))); // 마지막 시도는 기한에 맞춤
+		assertThat(DISCORD.receivedFor("/7001/")).hasSize(11);
+		assertThat(row(down.eventId())).containsEntry("status", "FAILED").containsEntry("attempts", 11);
 		assertThat((String) row(down.eventId()).get("last_error")).startsWith("HTTP 503");
+		assertThat(this.dlq.await(r -> r.value().contains(down.eventId()), Duration.ofSeconds(20))).isPresent();
 	}
 
 	@Test
-	void connectionFailureIsRetriedThenFailed() throws Exception {
+	void connectionFailureAndTimeoutAreRetried() throws Exception {
 		// 디스코드에 연결조차 안 되는 경우: 존재하지 않는 포트로 보내는 sender를 따로 만든다
 		NotifierProperties broken = new NotifierProperties(true, "g", 1, "http://127.0.0.1:1", Duration.ofSeconds(1),
-				3, Duration.ofMillis(50), Duration.ofMillis(100), Duration.ofSeconds(1), Duration.ofHours(1), "Bocho");
-		DiscordSender sender = new DiscordSender(new DiscordClient(broken, this.jsonMapper), broken);
-		DiscordSender.Delivery delivery = sender.send(WEBHOOK, "{}");
-		assertThat(delivery.success()).isFalse();
-		assertThat(delivery.attempts()).isEqualTo(3);
-		assertThat(delivery.httpStatus()).isNull();
-		assertThat(delivery.error()).startsWith("연결 실패").doesNotContain(TOKEN);
+				Duration.ofHours(1), Duration.ofSeconds(1), Duration.ofSeconds(30), Duration.ofSeconds(60),
+				Duration.ofHours(1), "Bocho", 1000, Duration.ofSeconds(30), 20);
+		DiscordSender brokenSender = new DiscordSender(new DiscordClient(broken, this.jsonMapper), broken);
+		DiscordSender.Attempt attempt = brokenSender.attempt(WEBHOOK, "{}");
+		assertThat(attempt.result()).isEqualTo(DiscordSender.Result.RETRY); // 포기하지 않음
+		assertThat(attempt.httpStatus()).isNull();
+		assertThat(attempt.error()).startsWith("연결 실패").doesNotContain(TOKEN);
+		assertThat(List.of(1, 2, 3, 4, 5, 6, 7).stream().map(this.sender::backoff).map(Duration::toSeconds))
+			.containsExactly(1L, 2L, 4L, 8L, 16L, 30L, 30L);
 	}
 
-	// ---------- 순서 ----------
+	// ---------- 순서·막힘 없음 ----------
 
 	@Test
-	void recoveryWaitsUntilDownFinishesRetrying() throws Exception {
-		long id = createMonitor("순서", WEBHOOK);
-		DISCORD.reply(500);
-		DISCORD.reply(500);
-		send(down(id, "순서", FailureReason.TIMEOUT, null)); // 2번 실패 후 3번째 성공
-		send(recovery(id, "순서", 60L)); // DOWN 재시도 중에 도착
-		List<FakeDiscordServer.Received> got = DISCORD.await(4, Duration.ofSeconds(20));
-		assertThat(got).hasSize(4);
-		assertThat(got.subList(0, 3)).allMatch(r -> r.body().contains("[장애]"));
-		assertThat(got.get(3).body()).contains("[복구]"); // 복구는 장애가 실제로 나간 뒤
+	void downIsDeliveredAfterTwoMinuteOutageAndRecoveryFollows() throws Exception {
+		long id = createMonitor("순서", hook(7002));
+		DISCORD.always("/7002/", 503, ""); // 디스코드(또는 회사 인터넷) 끊김
+		MonitorStatusChangedMessage down = down(id, "순서", FailureReason.TIMEOUT, null);
+		send(down);
+		awaitAttempts(down.eventId(), 1);
+		MonitorStatusChangedMessage up = recovery(id, "순서", 60L);
+		send(up); // 장애 알림이 재시도 중일 때 복구 통보 도착
+		awaitStatus(up.eventId(), "PENDING");
+
+		drive(down.eventId(), Duration.ofMinutes(2)); // 2분 뒤 다시 연결됨
+		awaitStatus(up.eventId(), "SENT");
+
+		List<FakeDiscordServer.Received> got = DISCORD.receivedFor("/7002/");
+		assertThat(got.get(got.size() - 1).body()).contains("[복구]");
+		assertThat(got.subList(0, got.size() - 1)).allMatch(r -> r.body().contains("[장애]")); // 복구는 장애가 나간 뒤
+		assertThat(got).filteredOn(r -> r.body().contains("[복구]")).hasSize(1);
+		assertThat(row(down.eventId())).containsEntry("status", "SENT");
+	}
+
+	@Test
+	void retryingMonitorDoesNotDelayOtherMonitor() throws Exception {
+		long a = createMonitor("A 429", hook(7003));
+		long b = createMonitor("B 정상", hook(7004));
+		DISCORD.always("/7003/", 429, "{\"message\":\"You are being rate limited.\",\"retry_after\":60.0}");
+		MonitorStatusChangedMessage downA = down(a, "A 429", FailureReason.TIMEOUT, null);
+		send(downA);
+		awaitAttempts(downA.eventId(), 1); // A는 60초 뒤 재시도 대기 (시계는 멈춰 있음)
+
+		MonitorStatusChangedMessage downB = down(b, "B 정상", FailureReason.TIMEOUT, null);
+		sendRaw(Long.toString(a), this.jsonMapper.writeValueAsString(downB)); // 일부러 A와 같은 칸에
+		long started = System.nanoTime();
+		awaitStatus(downB.eventId(), "SENT");
+		assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+		assertThat(DISCORD.receivedFor("/7004/")).hasSize(1);
+		assertThat(row(downA.eventId())).containsEntry("status", "PENDING").containsEntry("attempts", 1);
+		java.time.LocalDateTime nextA = this.jdbc.queryForObject(
+				"SELECT next_attempt_at FROM notification WHERE event_id = ?",
+				(rs, n) -> rs.getObject(1, java.time.LocalDateTime.class), downA.eventId());
+		assertThat(nextA).isEqualTo(java.time.LocalDateTime.parse("2026-12-09T12:31:00")); // 60초 뒤
+	}
+
+	@Test
+	void pendingClaimedByCrashedAppIsResumedAfterClaimTimeout() throws Exception {
+		long id = createMonitor("재시작", hook(7005));
+		MonitorStatusChangedMessage down = down(id, "재시작", FailureReason.TIMEOUT, null);
+		this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN, this.jsonMapper.writeValueAsString(down));
+		long rowId = (Long) row(down.eventId()).get("id");
+		// 보내던 앱이 죽었다: 맡은 표시만 남고(30초) 결과는 기록되지 않음
+		assertThat(this.store.claim(rowId, java.time.LocalDateTime.now(this.clock).plusSeconds(30))).isTrue();
+		Thread.sleep(1000);
+		assertThat(DISCORD.receivedFor("/7005/")).isEmpty(); // 아직 다른 앱이 맡은 중
+
+		this.clock.advance(Duration.ofSeconds(31));
+		awaitStatus(down.eventId(), "SENT");
+		assertThat(DISCORD.receivedFor("/7005/")).hasSize(1);
+	}
+
+	@Test
+	void twoAppsDoNotSendSameNotificationTwice() throws Exception {
+		// 앱 2대 = 발송기 여러 개가 같은 DB를 본다 (스케줄 발송기 + 직접 만든 2개)
+		NotificationDispatcher second = new NotificationDispatcher(this.store, this.messages, this.sender,
+				this.deadLetters, this.properties, this.jsonMapper, this.clock);
+		NotificationDispatcher third = new NotificationDispatcher(this.store, this.messages, this.sender,
+				this.deadLetters, this.properties, this.jsonMapper, this.clock);
+		List<String> eventIds = new java.util.ArrayList<>();
+		for (int i = 0; i < 15; i++) {
+			long id = createMonitor("2대 " + i, hook(7100 + i));
+			MonitorStatusChangedMessage down = down(id, "2대 " + i, FailureReason.TIMEOUT, null);
+			MonitorStatusChangedMessage up = recovery(id, "2대 " + i, 30L);
+			this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN,
+					this.jsonMapper.writeValueAsString(down));
+			this.store.enqueue(up.eventId(), id, 7L, NotificationStore.Kind.RECOVERY,
+					this.jsonMapper.writeValueAsString(up));
+			eventIds.add(up.eventId());
+		}
+		try (var pool = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+			for (NotificationDispatcher d : List.of(second, third)) {
+				pool.execute(() -> {
+					for (int n = 0; n < 200 && this.store.countPending() > 0; n++) {
+						d.dispatch();
+						Thread.onSpinWait();
+					}
+				});
+			}
+		}
+		for (String eventId : eventIds) {
+			awaitStatus(eventId, "SENT");
+		}
+		for (int i = 0; i < 15; i++) {
+			List<FakeDiscordServer.Received> got = DISCORD.receivedFor("/" + (7100 + i) + "/");
+			assertThat(got).hasSize(2); // 장애 1 + 복구 1, 중복 없음
+			assertThat(got.get(0).body()).contains("[장애]");
+			assertThat(got.get(1).body()).contains("[복구]");
+		}
+		second.destroy();
+		third.destroy();
 	}
 
 	// ---------- 보내지 않는 경우 ----------
@@ -325,7 +436,7 @@ class NotifierTests {
 		send(fresh);
 
 		assertThat(DISCORD.await(1, Duration.ofSeconds(20))).hasSize(1);
-		awaitRow(fresh.eventId());
+		awaitStatus(fresh.eventId(), "SENT");
 		assertThat(DISCORD.received()).hasSize(1); // 마지막 정상 통보만 보냄
 		assertThat(DISCORD.received().get(0).body()).contains("🔴 [장애] 정상");
 		assertThat(row(none.eventId())).containsEntry("status", "SKIPPED").containsEntry("last_error", "Webhook 없음");
@@ -419,6 +530,70 @@ class NotifierTests {
 		return map;
 	}
 
+	static String hook(int webhookId) {
+		return "https://discord.com/api/webhooks/" + webhookId + "/" + TOKEN;
+	}
+
+	/**
+	 * 재시도를 끝까지 진행시킨다: 알림이 재시도 대기에 들어갈 때마다 앱 시계를 "다음 시도 시각"으로 옮긴다.
+	 * outage가 있으면 시계가 그만큼 지난 뒤 가짜 디스코드의 고정 실패 응답을 치운다(다시 연결됨).
+	 * @return 매번 기다린 간격
+	 */
+	List<Duration> drive(String eventId, Duration outage) throws InterruptedException {
+		List<Duration> waits = new java.util.ArrayList<>();
+		long deadline = System.nanoTime() + Duration.ofSeconds(40).toNanos();
+		while (System.nanoTime() < deadline) {
+			List<Map<String, Object>> rows = this.jdbc.queryForList(
+					"SELECT status, claimed_until, next_attempt_at FROM notification WHERE event_id = ?", eventId);
+			if (!rows.isEmpty() && !"PENDING".equals(rows.get(0).get("status"))) {
+				return waits;
+			}
+			if (!rows.isEmpty() && rows.get(0).get("claimed_until") == null) {
+				java.time.LocalDateTime next = this.jdbc.queryForObject(
+						"SELECT next_attempt_at FROM notification WHERE event_id = ?",
+						(rs, n) -> rs.getObject(1, java.time.LocalDateTime.class), eventId);
+				java.time.LocalDateTime now = java.time.LocalDateTime.now(this.clock);
+				if (next != null && next.isAfter(now)) {
+					waits.add(Duration.between(now, next));
+					this.clock.set(next.atZone(this.clock.getZone()).toInstant());
+					if (outage != null && !this.clock.instant().isBefore(START.plus(outage))) {
+						DISCORD.clearAlways();
+					}
+				}
+			}
+			Thread.sleep(20);
+		}
+		throw new AssertionError("재시도가 끝나지 않음: " + eventId);
+	}
+
+	void awaitAttempts(String eventId, int attempts) throws InterruptedException {
+		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+		while (count("SELECT COUNT(*) FROM notification WHERE event_id = ? AND attempts >= " + attempts
+				+ " AND claimed_until IS NULL", eventId) == 0) {
+			if (System.nanoTime() > deadline) {
+				throw new AssertionError("시도 " + attempts + "회가 안 됨: " + eventId);
+			}
+			Thread.sleep(20);
+		}
+	}
+
+	void awaitStatus(String eventId, String status) throws InterruptedException {
+		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+		while (count("SELECT COUNT(*) FROM notification WHERE event_id = ? AND status = '" + status + "'",
+				eventId) == 0) {
+			if (System.nanoTime() > deadline) {
+				throw new AssertionError(status + "가 안 됨: " + eventId + " " + rowOrNull(eventId));
+			}
+			Thread.sleep(20);
+		}
+	}
+
+	Map<String, Object> rowOrNull(String eventId) {
+		List<Map<String, Object>> rows = this.jdbc.queryForList("SELECT * FROM notification WHERE event_id = ?",
+				eventId);
+		return rows.isEmpty() ? null : rows.get(0);
+	}
+
 	void awaitRow(String eventId) throws InterruptedException {
 		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
 		while (count("SELECT COUNT(*) FROM notification WHERE event_id = ?", eventId) == 0
@@ -434,10 +609,6 @@ class NotifierTests {
 	long count(String sql, Object arg) {
 		Long value = this.jdbc.queryForObject(sql, Long.class, arg);
 		return (value != null) ? value : 0;
-	}
-
-	static long gapMillis(List<FakeDiscordServer.Received> got, int index) {
-		return (got.get(index + 1).nanoTime() - got.get(index).nanoTime()) / 1_000_000;
 	}
 
 }

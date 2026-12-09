@@ -86,7 +86,7 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
 
 ### 알림 동작 (구현됨)
 
-알림은 `monitor.status-changed`를 컨슈머 그룹 `bocho-notifier`로 한 건씩 받아, 그 모니터의 디스코드 Webhook(보내는 순간 DB에서 읽음)으로 장애(빨강)·복구(초록, 장애 시간 포함) 카드를 보낸다. 디스코드가 429면 알려 준 시간만큼, 5xx·연결 실패·시간 초과면 1·2·4·8초 간격으로 최대 5번까지 다시 보내고, 404 같은 4xx는 바로 포기한다. 끝내 못 보낸 통보는 `notification` 표에 FAILED로 남기고 `monitor.status-changed.dlq` 토픽에 보관한다. 같은 통보(eventId)는 한 번만 보내며, 같은 모니터의 장애 알림이 재시도 중이면 복구 알림은 그 뒤에 나간다. 1시간 지난 통보와 Webhook이 없는 모니터는 보내지 않는다(SKIPPED). 알림 문구에는 `@everyone` 같은 멘션이 울리지 않고, Webhook 토큰은 로그·에러 응답·DLQ에 남지 않는다.
+알림은 `monitor.status-changed`를 컨슈머 그룹 `bocho-notifier`로 받아 `notification` 표(보낼 알림함)에 PENDING으로 넣기만 하고, 발송기가 1초마다 모니터별로 가장 오래된 알림 한 건씩 그 모니터의 디스코드 Webhook(보내는 순간 DB에서 읽음)으로 장애(빨강)·복구(초록, 장애 시간 포함) 카드를 보낸다. 디스코드가 429면 알려 준 시간 뒤에, 5xx·연결 실패·시간 초과면 1·2·4…최대 30초 간격으로 **1시간 동안** 다시 보내고(회사 인터넷이 잠깐 끊겨도 알림이 빠지지 않게), 404 같은 4xx는 바로 포기한다. 끝내 못 보낸 통보는 FAILED로 남기고 `monitor.status-changed.dlq` 토픽에 보관한다. 재시도 상태가 DB에 있어 앱을 재시작해도 이어서 보내고, 한 모니터가 재시도 중이어도 다른 모니터 알림은 바로 나간다. 같은 통보(eventId)는 한 번만 보내고, 앱이 2대여도 보내기 전에 알림을 "맡는" 표시(조건부 UPDATE)를 해서 한 대만 보낸다. 같은 모니터의 복구 알림은 장애 알림이 끝난 뒤에 나간다. 1시간 지난 통보와 Webhook이 없는 모니터는 보내지 않는다(SKIPPED). 알림 문구에는 `@everyone` 같은 멘션이 울리지 않고, Webhook 토큰은 로그·에러 응답·DLQ에 남지 않는다.
 
 ## 실행
 
@@ -146,10 +146,12 @@ docker compose up -d
    - 이 주소를 아는 사람은 누구나 그 채널에 글을 쓸 수 있습니다. 비밀번호처럼 다루고, 채팅·깃허브에 올리지 마세요. 새면 디스코드에서 웹후크를 지우고 새로 만드세요.
 4. **모니터에 넣기**: 등록할 때 `discordWebhookUrl`에 넣습니다. 이미 등록한 모니터는 수정(PUT)으로 넣습니다(PUT은 전체 수정이라 다른 값도 함께 보냄).
    ```bash
-   curl -s -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' \
-     -d '{"name":"배차 ERP","type":"HTTP","target":"https://erp.example.com/health","intervalSeconds":60,
-          "discordWebhookUrl":"https://discord.com/api/webhooks/숫자/긴문자열"}'
+   curl -s -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' --data-binary @- <<'EOF'
+   {"name":"배차 ERP","type":"HTTP","target":"https://erp.example.com/health","intervalSeconds":60,
+    "discordWebhookUrl":"https://discord.com/api/webhooks/숫자/긴문자열"}
+   EOF
    ```
+   - 본문을 `-d '…'` 대신 `<<'EOF'`로 넘기는 이유: Windows Git Bash에서는 `-d` 안의 한글이 깨져 400(`INVALID_INPUT`)이 난다(직접 확인). 위 방식은 Git Bash에서 한글 이름이 그대로 등록된다. 이름이 영문뿐이면 `-d '…'`도 된다.
    조회 응답에는 주소 대신 `"hasDiscordWebhook":true`, 끝 4자리만 보이는 `discordWebhookMasked`가 나옵니다.
 5. **테스트 알림**: 등록한 모니터 id로 보내 봅니다. 채널에 `🔔 [테스트] 배차 ERP — Bocho 알림 연결 확인`이 오면 끝입니다.
    ```bash

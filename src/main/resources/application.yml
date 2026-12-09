@@ -96,9 +96,9 @@ bocho:
     # 디스코드 주소. 테스트에서만 가짜 서버로 바꾼다 (Webhook URL의 경로 /api/webhooks/... 는 그대로 붙인다)
     discord-base-url: https://discord.com
     request-timeout: 5s
-    # 5xx·연결 실패·시간 초과·429일 때 최대 몇 번까지 보내 볼지 (첫 시도 포함)
-    max-attempts: 5
-    # 5xx 등 재시도 간격: 1초부터 2배씩 (1, 2, 4, 8초), 최대 30초
+    # 연결 실패·시간 초과·5xx·429면 이 시간 동안 계속 다시 보낸다 (회사 인터넷이 잠깐 끊겨도 알림이 빠지지 않게)
+    retry-window: 1h
+    # 다시 보낼 간격: 1초부터 2배씩, 최대 30초
     initial-backoff: 1s
     max-backoff: 30s
     # 429일 때 디스코드가 기다리라고 한 시간의 상한
@@ -106,6 +106,10 @@ bocho:
     # 상태 변경이 이보다 오래 전이면 보내지 않음 (오래 꺼져 있다 켜질 때 옛 알림이 쏟아지는 것 방지)
     max-age: 1h
     username: Bocho
+    # 보낼 알림함을 확인하는 주기 / 한 발송이 알림을 맡는 기한 / 동시에 보내는 최대 수
+    dispatch-interval-ms: 1000
+    claim-timeout: 30s
+    max-concurrent-sends: 20
   security:
     # 내부 주소(localhost·사설 IP) 감시 허용. 기본 false(막음). 개발할 때만 .env에서 true
     allow-private-targets: ${BOCHO_ALLOW_PRIVATE_TARGETS:false}

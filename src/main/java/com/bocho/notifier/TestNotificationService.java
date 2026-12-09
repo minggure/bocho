@@ -39,23 +39,23 @@ public class TestNotificationService {
 		if (monitor.webhookUrl() == null || monitor.webhookUrl().isBlank()) {
 			throw new BusinessException(ErrorCode.NO_WEBHOOK, ErrorCode.NO_WEBHOOK.message());
 		}
-		DiscordSender.Delivery delivery;
+		DiscordSender.Attempt attempt;
 		try {
-			delivery = this.sender.sendOnce(monitor.webhookUrl(), this.messages.test(monitor));
+			attempt = this.sender.attempt(monitor.webhookUrl(), this.messages.test(monitor));
 		}
 		catch (InterruptedException ex) {
 			Thread.currentThread().interrupt();
 			throw new BusinessException(ErrorCode.DISCORD_FAILED, "디스코드 전송이 중단되었습니다.");
 		}
 		String eventId = UUID.randomUUID().toString();
-		if (delivery.success()) {
-			this.store.record(eventId, monitorId, null, Kind.TEST, Status.SENT, 1, null);
+		if (attempt.result() == DiscordSender.Result.SENT) {
+			this.store.recordFinal(eventId, monitorId, null, Kind.TEST, Status.SENT, 1, null);
 			log.info("알림 SENT monitor {} TEST (시도 1회)", monitorId);
-			return new TestNotificationResponse("SENT", delivery.httpStatus());
+			return new TestNotificationResponse("SENT", attempt.httpStatus());
 		}
-		this.store.record(eventId, monitorId, null, Kind.TEST, Status.FAILED, 1, delivery.error());
-		log.warn("알림 FAILED monitor {} TEST: {}", monitorId, delivery.error());
-		String detail = (delivery.httpStatus() != null) ? "디스코드 응답 코드 " + delivery.httpStatus() : delivery.error();
+		this.store.recordFinal(eventId, monitorId, null, Kind.TEST, Status.FAILED, 1, attempt.error());
+		log.warn("알림 FAILED monitor {} TEST: {}", monitorId, attempt.error());
+		String detail = (attempt.httpStatus() != null) ? "디스코드 응답 코드 " + attempt.httpStatus() : attempt.error();
 		throw new BusinessException(ErrorCode.DISCORD_FAILED,
 				ErrorCode.DISCORD_FAILED.message() + " (" + detail + "). Webhook 주소가 맞는지, 지워지지 않았는지 확인하세요.");
 	}

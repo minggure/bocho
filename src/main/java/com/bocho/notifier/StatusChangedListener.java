@@ -13,9 +13,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 알림 입구: {@code monitor.status-changed}를 <b>한 건씩 차례로</b> 처리한다.
- * 키가 monitorId라 같은 모니터의 통보는 같은 칸(파티션)에 순서대로 있고, 한 칸은 컨슈머 한 명이 차례로 처리한다.
- * 재시도도 이 자리에서 기다리며 하므로 "장애" 알림이 끝나기 전에 "복구" 알림이 나가지 않는다.
+ * 알림 입구: {@code monitor.status-changed}를 한 건씩 받아 보낼 알림함에 넣는다(DB 저장만, 디스코드로 보내지 않음).
+ * 키가 monitorId라 같은 모니터의 통보는 같은 칸에 순서대로 있고, 알림함에도 그 순서(id 순)로 들어간다.
  * 깨진 메시지는 WARN 후 건너뛴다.
  */
 @Component
@@ -33,14 +32,11 @@ class StatusChangedListener {
 	}
 
 	@KafkaListener(topics = KafkaTopics.MONITOR_STATUS_CHANGED, groupId = "${bocho.notifier.group-id:bocho-notifier}",
-			concurrency = "${bocho.notifier.concurrency:3}", autoStartup = "${bocho.notifier.enabled:true}",
-			// 재시도로 한 건이 몇 분 걸릴 수 있다. 한 번에 1건만 가져오고, Kafka가 "멈춘 컨슈머"로 보는 기준을 10분으로
-			// (기본: 최대 500건·5분 → 디스코드 장애 중 여러 건이 밀리면 5분을 넘겨 쫓겨나고, 같은 알림을 다시 보내게 된다)
-			properties = { "max.poll.records=1", "max.poll.interval.ms=600000" })
-	void onMessage(ConsumerRecord<String, String> record) throws InterruptedException {
+			concurrency = "${bocho.notifier.concurrency:3}", autoStartup = "${bocho.notifier.enabled:true}")
+	void onMessage(ConsumerRecord<String, String> record) {
 		MonitorStatusChangedMessage event = parse(record);
 		if (event != null) {
-			this.notifier.handle(event, record.value());
+			this.notifier.accept(event, record.value());
 		}
 	}
 

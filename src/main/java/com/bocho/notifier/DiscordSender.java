@@ -4,24 +4,19 @@ import java.io.IOException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
- * 디스코드로 보내고, 응답에 따라 다시 보낼지 정한다.
+ * 디스코드로 <b>한 번</b> 보내고, 결과를 셋으로 나눈다. 언제 다시 보낼지는 {@link NotificationDispatcher}가 정한다.
  * <pre>
- * 2xx                         성공
- * 429 (너무 많이 보냄)          디스코드가 말한 시간(retry_after, 최대 60초)만큼 기다렸다 다시
- * 5xx · 연결 실패 · 시간 초과    1, 2, 4, 8초… 기다렸다 다시 (최대 5번 보냄)
- * 그 밖의 4xx (404 Webhook 삭제 등)  다시 보내도 똑같으니 바로 포기
+ * 2xx                                  SENT      성공
+ * 429 (너무 많이 보냄)                    RETRY     디스코드가 말한 시간(retry_after, 최대 60초) 뒤에
+ * 5xx · 연결 실패 · 시간 초과             RETRY     간격을 늘려 가며 (1, 2, 4 … 최대 30초), 1시간 동안
+ * 그 밖의 4xx (404 Webhook 삭제, 401 등)  GIVE_UP   다시 보내도 같으니 바로 포기
  * </pre>
- * 재시도는 이 스레드에서 기다리며 한다 → 같은 모니터의 다음 알림(복구)은 이게 끝난 뒤에 보내진다.
  */
 @Component
 class DiscordSender {
-
-	private static final Logger log = LoggerFactory.getLogger(DiscordSender.class);
 
 	private final DiscordClient client;
 
@@ -32,73 +27,59 @@ class DiscordSender {
 		this.properties = properties;
 	}
 
-	/** 재시도 규칙대로 보낸다 */
-	Delivery send(String webhookUrl, String json) throws InterruptedException {
-		return send(webhookUrl, json, Math.max(1, this.properties.maxAttempts()));
-	}
-
-	/** 한 번만 보낸다 (테스트 알림) */
-	Delivery sendOnce(String webhookUrl, String json) throws InterruptedException {
-		return send(webhookUrl, json, 1);
-	}
-
-	private Delivery send(String webhookUrl, String json, int maxAttempts) throws InterruptedException {
-		Duration backoff = this.properties.initialBackoff();
-		Integer lastStatus = null;
-		String lastError = null;
-		for (int attempt = 1; attempt <= maxAttempts; attempt++) {
-			Duration wait;
-			try {
-				DiscordClient.Response response = this.client.post(webhookUrl, json);
-				lastStatus = response.status();
-				if (response.success()) {
-					return new Delivery(true, attempt, lastStatus, null);
-				}
-				lastError = "HTTP " + response.status() + (response.body().isEmpty() ? "" : " " + response.body());
-				if (response.status() == 429) {
-					Duration asked = (response.retryAfter() != null) ? response.retryAfter() : backoff;
-					wait = min(asked, this.properties.maxRetryAfter());
-				}
-				else if (response.status() >= 500) {
-					wait = backoff;
-					backoff = min(backoff.multipliedBy(2), this.properties.maxBackoff());
-				}
-				else {
-					return new Delivery(false, attempt, lastStatus, WebhookUrls.scrub(lastError)); // 4xx: 포기
-				}
+	Attempt attempt(String webhookUrl, String json) throws InterruptedException {
+		try {
+			DiscordClient.Response response = this.client.post(webhookUrl, json);
+			if (response.success()) {
+				return new Attempt(Result.SENT, response.status(), null, null);
 			}
-			catch (HttpTimeoutException ex) {
-				lastStatus = null;
-				lastError = "시간 초과 (" + this.properties.requestTimeout().toSeconds() + "초)";
-				wait = backoff;
-				backoff = min(backoff.multipliedBy(2), this.properties.maxBackoff());
+			String error = WebhookUrls.scrub(
+					"HTTP " + response.status() + (response.body().isEmpty() ? "" : " " + response.body()));
+			if (response.status() == 429) {
+				Duration wait = (response.retryAfter() != null) ? min(response.retryAfter(), this.properties.maxRetryAfter())
+						: null;
+				return new Attempt(Result.RETRY, response.status(), error, wait);
 			}
-			catch (IOException ex) {
-				lastStatus = null;
-				lastError = "연결 실패: " + ex.getClass().getSimpleName()
-						+ ((ex.getMessage() != null) ? " " + ex.getMessage() : "");
-				wait = backoff;
-				backoff = min(backoff.multipliedBy(2), this.properties.maxBackoff());
+			if (response.status() >= 500) {
+				return new Attempt(Result.RETRY, response.status(), error, null);
 			}
-			if (attempt < maxAttempts) {
-				log.debug("디스코드 전송 실패, {}ms 뒤 다시 ({}번째): {}", wait.toMillis(), attempt,
-						WebhookUrls.scrub(lastError));
-				Thread.sleep(wait.toMillis());
-			}
+			return new Attempt(Result.GIVE_UP, response.status(), error, null);
 		}
-		return new Delivery(false, maxAttempts, lastStatus, WebhookUrls.scrub(lastError));
+		catch (HttpTimeoutException ex) {
+			return new Attempt(Result.RETRY, null,
+					"시간 초과 (" + this.properties.requestTimeout().toSeconds() + "초)", null);
+		}
+		catch (IOException ex) {
+			return new Attempt(Result.RETRY, null, WebhookUrls.scrub("연결 실패: " + ex.getClass().getSimpleName()
+					+ ((ex.getMessage() != null) ? " " + ex.getMessage() : "")), null);
+		}
+	}
+
+	/** n번째 실패 뒤의 기다림: 1, 2, 4, 8 … 초, 최대 30초 */
+	Duration backoff(int failures) {
+		Duration wait = this.properties.initialBackoff();
+		for (int i = 1; i < failures && wait.compareTo(this.properties.maxBackoff()) < 0; i++) {
+			wait = wait.multipliedBy(2);
+		}
+		return min(wait, this.properties.maxBackoff());
 	}
 
 	private static Duration min(Duration a, Duration b) {
 		return (a.compareTo(b) <= 0) ? a : b;
 	}
 
+	enum Result {
+
+		SENT, RETRY, GIVE_UP
+
+	}
+
 	/**
-	 * @param attempts 실제로 보낸 횟수
-	 * @param httpStatus 마지막 응답 코드 (연결 실패면 null)
+	 * @param httpStatus 응답 코드 (연결 실패·시간 초과면 null)
 	 * @param error 실패 이유 (토큰 가림)
+	 * @param retryAfter 429에서 디스코드가 말한 대기 시간 (없으면 null → 보통 간격)
 	 */
-	record Delivery(boolean success, int attempts, Integer httpStatus, String error) {
+	record Attempt(Result result, Integer httpStatus, String error, Duration retryAfter) {
 	}
 
 }

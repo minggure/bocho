@@ -26,6 +26,8 @@ public class FakeDiscordServer implements AutoCloseable {
 
 	private final ConcurrentLinkedDeque<Reply> replies = new ConcurrentLinkedDeque<>();
 
+	private final Map<String, Reply> fixed = new java.util.concurrent.ConcurrentHashMap<>();
+
 	public FakeDiscordServer() throws IOException {
 		this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		this.server.createContext("/", this::handle);
@@ -46,9 +48,24 @@ public class FakeDiscordServer implements AutoCloseable {
 		reply(status, "", Map.of());
 	}
 
+	/** 주소에 pathPart가 들어간 요청에는 (reset 전까지) 항상 이 응답 — 모니터마다 다른 디스코드 상태를 흉내 */
+	public void always(String pathPart, int status, String body) {
+		this.fixed.put(pathPart, new Reply(status, body, Map.of()));
+	}
+
+	public void clearAlways() {
+		this.fixed.clear();
+	}
+
 	public void reset() {
 		this.received.clear();
 		this.replies.clear();
+		this.fixed.clear();
+	}
+
+	/** pathPart가 들어간 주소로 온 요청 */
+	public List<Received> receivedFor(String pathPart) {
+		return this.received.stream().filter(r -> r.uri().contains(pathPart)).toList();
 	}
 
 	public List<Received> received() {
@@ -68,7 +85,13 @@ public class FakeDiscordServer implements AutoCloseable {
 		String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 		this.received.add(new Received(exchange.getRequestMethod(), exchange.getRequestURI().toString(), body,
 				System.nanoTime()));
-		Reply reply = this.replies.poll();
+		String uri = exchange.getRequestURI().toString();
+		Reply reply = this.fixed.entrySet()
+			.stream()
+			.filter(e -> uri.contains(e.getKey()))
+			.map(Map.Entry::getValue)
+			.findFirst()
+			.orElseGet(this.replies::poll);
 		if (reply == null) {
 			reply = new Reply(204, "", Map.of());
 		}
