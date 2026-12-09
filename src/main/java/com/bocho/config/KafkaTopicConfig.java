@@ -17,7 +17,8 @@ public class KafkaTopicConfig {
 		return new KafkaAdmin.NewTopics(
 				topic(KafkaTopics.CHECK_REQUEST),
 				topic(KafkaTopics.CHECK_RESULT),
-				topic(KafkaTopics.MONITOR_STATUS_CHANGED));
+				topic(KafkaTopics.MONITOR_STATUS_CHANGED),
+				topic(KafkaTopics.MONITOR_STATUS_CHANGED_DLQ));
 	}
 
 	private static NewTopic topic(String name) {

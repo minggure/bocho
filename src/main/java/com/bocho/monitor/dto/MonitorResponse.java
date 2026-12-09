@@ -48,7 +48,7 @@ public record MonitorResponse(
 	 * https://discord.com/api/webhooks/{id}/{token} → https://discord.com/api/webhooks/****{token 끝 4자리}.
 	 * 쿼리(?thread_id=...)는 비밀이 아니므로 뒤에 그대로 붙인다.
 	 */
-	static String maskWebhook(String url) {
+	public static String maskWebhook(String url) {
 		if (url == null) {
 			return null;
 		}

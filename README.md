@@ -84,6 +84,10 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
 
 결과처리기는 `check.result`를 컨슈머 그룹 `bocho-processor`(컨슈머 3개)로 **묶음** 소비해 MySQL `check_result`에 INSERT 한 문장으로 저장하고(같은 `requestId`는 한 번만), Redis의 모니터별 연속 실패 횟수로 상태를 판정한다. **연속 3번 실패하면 DOWN**, DOWN 중 성공 1번이면 UP(복구)이며, 상태가 **바뀔 때만** 장애 이력(`incident`)을 열고 닫고 `monitor.status-changed`(키 = monitorId)에 이벤트를 발행한다. 첫 성공(UNKNOWN → UP)은 알리지 않고, `PING_UNAVAILABLE`과 늦게 도착한 결과는 판정에 쓰지 않는다. 이벤트는 상태 변경과 같은 트랜잭션으로 아웃박스 표(`status_event_outbox`)에 저장한 뒤 1초마다 Kafka로 보내므로, Kafka가 잠시 죽어도 사라지지 않는다. 확인 기록은 30일 뒤 매일 새벽 나눠서 삭제하고, 장애 이력은 영구 보관한다. 모니터 조회 응답에는 `lastCheckedAt`(마지막 확인), `statusChangedAt`(상태 변경 시각)이 들어 있다.
 
+### 알림 동작 (구현됨)
+
+알림은 `monitor.status-changed`를 컨슈머 그룹 `bocho-notifier`로 한 건씩 받아, 그 모니터의 디스코드 Webhook(보내는 순간 DB에서 읽음)으로 장애(빨강)·복구(초록, 장애 시간 포함) 카드를 보낸다. 디스코드가 429면 알려 준 시간만큼, 5xx·연결 실패·시간 초과면 1·2·4·8초 간격으로 최대 5번까지 다시 보내고, 404 같은 4xx는 바로 포기한다. 끝내 못 보낸 통보는 `notification` 표에 FAILED로 남기고 `monitor.status-changed.dlq` 토픽에 보관한다. 같은 통보(eventId)는 한 번만 보내며, 같은 모니터의 장애 알림이 재시도 중이면 복구 알림은 그 뒤에 나간다. 1시간 지난 통보와 Webhook이 없는 모니터는 보내지 않는다(SKIPPED). 알림 문구에는 `@everyone` 같은 멘션이 울리지 않고, Webhook 토큰은 로그·에러 응답·DLQ에 남지 않는다.
+
 ## 실행
 
 사전 준비: Docker Desktop, JDK 21
@@ -128,3 +132,31 @@ docker compose up -d
 | DELETE | `/api/monitors/{id}` | 모니터 삭제 |
 | PATCH | `/api/monitors/{id}/pause` | 일시정지 |
 | PATCH | `/api/monitors/{id}/resume` | 재개 |
+| POST | `/api/monitors/{id}/test-notification` | 디스코드 테스트 알림 보내기 |
+
+## 내 디스코드에 알림 받기
+
+모니터마다 디스코드 채널을 하나 정해 두면, 장애가 나면 🔴 빨간 카드, 복구되면 🟢 초록 카드(장애 시간 포함)가 그 채널에 올라옵니다.
+
+> 디스코드 화면 이름은 디스코드 공식 도움말 기준입니다. 개발 중에는 가짜 디스코드 서버로만 확인했고 실제 디스코드 화면은 확인하지 않았습니다.
+
+1. **채널 정하기**: 알림을 받을 디스코드 서버에서 채널을 고릅니다(예: `#서버-알림`). 그 서버에서 **웹후크 관리** 권한이 있어야 합니다(서버를 만든 사람이면 있음).
+2. **웹후크 만들기**: 채널 이름 옆 **톱니바퀴(채널 편집)** → **연동** → **웹후크** → **새 웹후크** → 이름(예: `Bocho`)과 채널 확인.
+3. **URL 복사**: **웹후크 URL 복사**를 누릅니다. `https://discord.com/api/webhooks/숫자/긴문자열` 모양입니다.
+   - 이 주소를 아는 사람은 누구나 그 채널에 글을 쓸 수 있습니다. 비밀번호처럼 다루고, 채팅·깃허브에 올리지 마세요. 새면 디스코드에서 웹후크를 지우고 새로 만드세요.
+4. **모니터에 넣기**: 등록할 때 `discordWebhookUrl`에 넣습니다. 이미 등록한 모니터는 수정(PUT)으로 넣습니다(PUT은 전체 수정이라 다른 값도 함께 보냄).
+   ```bash
+   curl -s -X POST localhost:8080/api/monitors -H 'Content-Type: application/json' \
+     -d '{"name":"배차 ERP","type":"HTTP","target":"https://erp.example.com/health","intervalSeconds":60,
+          "discordWebhookUrl":"https://discord.com/api/webhooks/숫자/긴문자열"}'
+   ```
+   조회 응답에는 주소 대신 `"hasDiscordWebhook":true`, 끝 4자리만 보이는 `discordWebhookMasked`가 나옵니다.
+5. **테스트 알림**: 등록한 모니터 id로 보내 봅니다. 채널에 `🔔 [테스트] 배차 ERP — Bocho 알림 연결 확인`이 오면 끝입니다.
+   ```bash
+   curl -s -X POST localhost:8080/api/monitors/1/test-notification
+   ```
+   | 응답 | 뜻 |
+   |---|---|
+   | 200 `{"status":"SENT",…}` | 디스코드가 받음 |
+   | 400 `NO_WEBHOOK` | 이 모니터에 웹후크가 없음 |
+   | 502 `DISCORD_FAILED` (디스코드 응답 코드 401·404) | 웹후크가 지워졌거나 주소가 틀림 → 2~4번 다시 |

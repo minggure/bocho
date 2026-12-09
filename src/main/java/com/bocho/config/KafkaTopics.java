@@ -14,6 +14,9 @@ public final class KafkaTopics {
 	/** 결과처리기 → 알림: UP ↔ DOWN 상태 변경 */
 	public static final String MONITOR_STATUS_CHANGED = "monitor.status-changed";
 
+	/** 알림 → (사람): 디스코드로 끝내 못 보낸 통보를 모아 두는 곳 (DLQ, Dead Letter Queue) */
+	public static final String MONITOR_STATUS_CHANGED_DLQ = "monitor.status-changed.dlq";
+
 	/** 토픽별 파티션 수 = 같은 컨슈머 그룹에서 병렬로 처리할 수 있는 최대 컨슈머 수 */
 	public static final int PARTITIONS = 3;
 

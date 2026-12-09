@@ -14,6 +14,8 @@ public enum ErrorCode {
 	NOT_ACCEPTABLE(HttpStatus.NOT_ACCEPTABLE, "요청한 응답 형식(Accept)을 지원하지 않습니다."),
 	UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다. application/json으로 보내세요."),
 	MONITOR_NOT_FOUND(HttpStatus.NOT_FOUND, "모니터를 찾을 수 없습니다."),
+	NO_WEBHOOK(HttpStatus.BAD_REQUEST, "이 모니터에는 디스코드 Webhook이 등록돼 있지 않습니다."),
+	DISCORD_FAILED(HttpStatus.BAD_GATEWAY, "디스코드로 알림을 보내지 못했습니다."),
 	INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다.");
 
 	private final HttpStatus status;
