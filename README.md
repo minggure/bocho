@@ -179,7 +179,7 @@ npm.cmd run dev     # → 브라우저에서 http://localhost:5173
 | Redis | 6379 | |
 | Kafka | 9092 | 컨테이너끼리는 `kafka:29092` |
 | Kafka UI | 8089 | http://localhost:8089 |
-| 화면 (Vite 개발 서버) | 5173 | http://localhost:5173 (`npm run dev`) |
+| 화면 (Vite 개발 서버) | 5173 | http://localhost:5173 (`npm.cmd run dev`) |
 
 ## API
 
