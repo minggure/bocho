@@ -5,7 +5,7 @@ import { createMonitor, getMonitor, updateMonitor } from '../api/monitors'
 import type { Monitor, MonitorType } from '../api/types'
 import { ErrorPanel } from '../components/common'
 import { useToast } from '../components/Toast'
-import { EMPTY_FORM, fieldErrorMap, formFromMonitor, TARGET_HINT, toRequest, type MonitorForm, type WebhookChoice } from '../lib/form'
+import { checkForm, EMPTY_FORM, fieldErrorMap, formFromMonitor, TARGET_HINT, toRequest, type MonitorForm, type WebhookChoice } from '../lib/form'
 
 /** 등록(/monitors/new)·수정(/monitors/:id/edit) 화면. 수정이면 기존 값을 먼저 불러온다 */
 export default function MonitorFormPage() {
@@ -39,6 +39,7 @@ export default function MonitorFormPage() {
   if (!monitor) {
     return loadError ? <ErrorPanel error={loadError} onRetry={() => setReload((n) => n + 1)} /> : <p className="muted">불러오는 중…</p>
   }
+  // key가 바뀌면 React가 FormBody를 새로 만든다 → 다른 모니터 수정 화면으로 가면 입력 칸이 그 모니터 값으로 새로 채워짐
   return <FormBody key={monitor.id} mode="edit" initial={formFromMonitor(monitor)} monitor={monitor} />
 }
 
@@ -57,7 +58,7 @@ function FormBody({ mode, initial, monitor }: { mode: 'create' | 'edit'; initial
     setForm((f) => ({ ...f, [key]: value }))
     setErrors((e) => {
       const next = { ...e }
-      delete next[key === 'webhookUrl' ? 'discordWebhookUrl' : key]
+      delete next[key === 'webhookUrl' || key === 'webhookChoice' ? 'discordWebhookUrl' : key]
       return next
     })
   }
@@ -65,6 +66,13 @@ function FormBody({ mode, initial, monitor }: { mode: 'create' | 'edit'; initial
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (savingRef.current) return
+    // 서버에 보내기 전에 화면에서만 막는 규칙(서버는 "" = 삭제로 받으므로 실수로 지워지지 않게)
+    const localErrors = checkForm(form, mode)
+    if (Object.keys(localErrors).length > 0) {
+      setErrors(localErrors)
+      setFormError('입력값을 확인하세요. 빨간 글자가 있는 칸을 고치면 됩니다.')
+      return
+    }
     savingRef.current = true
     setSaving(true)
     setFormError(null)

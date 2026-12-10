@@ -9,26 +9,30 @@ Node.js 20 이상이 필요하다(`node -v`로 확인).
 
 ```powershell
 cd frontend
-npm install     # 처음 한 번
-npm run dev     # → http://localhost:5173
+npm.cmd install     # 처음 한 번
+npm.cmd run dev     # → http://localhost:5173
 ```
 
 끄려면 `Ctrl + C`. 백엔드가 꺼져 있으면 화면에 "서버에 연결할 수 없습니다"가 나오고, 백엔드를 켜면 자동으로(또는 "다시 시도"로) 돌아온다.
 
-`npm`을 찾을 수 없다고 나오면 Node.js를 설치하거나, 설치했는데 PATH에 없을 때 그 창에서만 경로를 더한다.
+### 자주 막히는 곳
 
-```powershell
-$env:Path += ";C:\Program Files\nodejs"
-```
+| 증상 | 해결 |
+|---|---|
+| `npm : 이 시스템에서 스크립트를 실행할 수 없으므로 …\npm.ps1 파일을 로드할 수 없습니다` (PSSecurityException) | Windows PowerShell 5.1의 실행 정책(기본 Restricted) 때문. **`npm` 대신 `npm.cmd`** 로 친다(설정 변경 없음). 선택: 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`(내 계정 PowerShell 설정 변경)하면 `npm`도 된다 |
+| `npm.cmd`를 찾을 수 없음 | Node.js 미설치 또는 PATH에 없음. 설치하거나 그 창에서 `$env:Path += ";C:\Program Files\nodejs"` |
+| 화면에 "서버에 연결할 수 없습니다" | 백엔드(8080)가 꺼져 있음. 루트 README "실행"대로 켠 뒤 "다시 시도" |
 
 ## 명령
 
-| 명령 | 하는 일 |
+| 명령 (PowerShell) | 하는 일 |
 |---|---|
-| `npm run dev` | 개발 서버(5173). 코드를 고치면 화면이 바로 바뀐다 |
-| `npm run build` | 타입 검사(`tsc`) 후 `dist/`에 배포용 파일 생성 |
-| `npm run lint` | ESLint 검사 |
-| `npm test` | Vitest 단위 테스트(상대 시각, 가동률·시간 표시, 폼 → 요청 본문, 오류 응답 처리) |
+| `npm.cmd run dev` | 개발 서버(5173). 코드를 고치면 화면이 바로 바뀐다 |
+| `npm.cmd run build` | 타입 검사(`tsc`) 후 `dist/`에 배포용 파일 생성 |
+| `npm.cmd run lint` | ESLint 검사 |
+| `npm.cmd test` | Vitest 단위 테스트(상대 시각, 가동률·시간 표시, 폼 → 요청 본문, 오류 응답 처리) |
+
+Git Bash·cmd에서는 `npm`으로 쳐도 된다(실행 정책은 PowerShell에만 있음).
 
 ## 구조
 

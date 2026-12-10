@@ -83,6 +83,20 @@ export function toRequest(form: MonitorForm, mode: 'create' | 'edit'): MonitorRe
   }
 }
 
+/** 수정 화면에서 "새 주소 입력"을 고르고 칸을 비우면 저장 전에 막을 메시지 */
+export const EMPTY_NEW_WEBHOOK_MESSAGE = "주소를 입력하거나 '삭제'를 고르세요."
+
+/**
+ * 서버에 보내기 전 화면에서만 하는 검사. 나머지 입력 규칙은 서버(fieldErrors)에 맡긴다.
+ * - 수정 + "새 주소 입력" + 빈 칸 → 막는다. 그대로 보내면 ""가 가서 서버가 Webhook을 지우기 때문(실수로 알림이 끊김)
+ */
+export function checkForm(form: MonitorForm, mode: 'create' | 'edit'): Record<string, string> {
+  if (mode === 'edit' && form.webhookChoice === 'replace' && form.webhookUrl.trim() === '') {
+    return { discordWebhookUrl: EMPTY_NEW_WEBHOOK_MESSAGE }
+  }
+  return {}
+}
+
 /** 서버 fieldErrors 목록 → { 칸 이름: "메시지1 메시지2" }. 같은 칸 오류가 여러 개면 이어 붙인다 */
 export function fieldErrorMap(errors: { field: string; message: string }[]): Record<string, string> {
   const map: Record<string, string> = {}

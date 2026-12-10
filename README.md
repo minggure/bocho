@@ -143,11 +143,15 @@ docker compose up -d
 .\gradlew.bat bootRun
 ```
 
-- `docker`를 찾을 수 없다고 나오면(Docker Desktop을 설치했는데 PATH에 없을 때) 그 창에서만 경로를 더한다:
-  `$env:Path += ";C:\Program Files\Docker\Docker\resources\bin"`
-  (Docker Desktop을 사용자 폴더에 설치했다면 `$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin`)
-- `JAVA_HOME is not set` 또는 Java 버전 오류가 나오면 JDK 21 경로를 그 창에만 지정한다(경로는 설치한 곳으로):
-  `$env:JAVA_HOME = "C:\Users\<사용자>\.jdks\openjdk-21.0.2"`
+- `docker`를 찾을 수 없다고 나오면 그 창에서만 경로를 더한다(이 PC는 Docker Desktop이 사용자 폴더에 설치돼 있음):
+  ```powershell
+  $env:Path += ";$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin"
+  ```
+  다른 PC라면(Docker Desktop을 모든 사용자용으로 설치) `$env:Path += ";C:\Program Files\Docker\Docker\resources\bin"`
+- `.\gradlew.bat`가 `JAVA_HOME is not set` 또는 Java 버전 오류를 내면 그 창에서만 JDK 21 경로를 지정하고 다시 실행한다(IntelliJ가 받은 JDK 기준, 다른 곳에 설치했다면 그 경로로):
+  ```powershell
+  $env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-21.0.2"
+  ```
 
 ### 화면 실행
 
@@ -155,9 +159,12 @@ docker compose up -d
 
 ```powershell
 cd frontend
-npm install     # 처음 한 번 (node_modules 폴더가 생김)
-npm run dev     # → 브라우저에서 http://localhost:5173
+npm.cmd install     # 처음 한 번 (node_modules 폴더가 생김)
+npm.cmd run dev     # → 브라우저에서 http://localhost:5173
 ```
+
+- **`npm`이 아니라 `npm.cmd`로 치는 이유:** Windows PowerShell 5.1은 처음에 스크립트 실행이 막혀 있어서(실행 정책 Restricted) `npm`만 치면 `npm.ps1 파일을 로드할 수 없습니다`(PSSecurityException)로 실패한다. `npm.cmd`는 PC 설정을 바꾸지 않고 바로 된다.
+  - (선택) `npm`으로 치고 싶다면 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 실행한다. 내 계정의 PowerShell 설정을 바꾸는 명령이다(내 PC에서 만든 스크립트는 실행 허용, 인터넷에서 받은 스크립트는 서명 필요). 바꾸지 않아도 `npm.cmd`로 모든 명령이 된다.
 
 - 화면(5173)이 `/api` 요청을 백엔드(8080)로 대신 넘겨 주므로(Vite 프록시) 백엔드에 CORS 설정이 없어도 됩니다.
 - 끄려면 그 창에서 `Ctrl + C`. 자세한 내용은 [`frontend/README.md`](frontend/README.md).

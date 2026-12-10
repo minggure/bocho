@@ -67,6 +67,15 @@ export default function MonitorDetailPage() {
   const incidents = usePolling(() => getMonitorIncidents(id, incidentPage), HISTORY_REFRESH_MS, `incidents-${id}-${incidentPage}`)
   const checks = usePolling(() => getChecks(id, checkPage, failuresOnly), HISTORY_REFRESH_MS, `checks-${id}-${checkPage}-${failuresOnly}`)
 
+  /** "다시 시도": 다섯 칸을 한 번에 다시 부른다(서버가 다시 켜졌을 때 칸마다 누르지 않게) */
+  const retryAll = () => {
+    monitor.refresh()
+    uptime.refresh()
+    chart.refresh()
+    incidents.refresh()
+    checks.refresh()
+  }
+
   const m = monitor.data
   if (!m) {
     if (monitor.error instanceof ApiError && monitor.error.code === 'MONITOR_NOT_FOUND') {
@@ -76,7 +85,7 @@ export default function MonitorDetailPage() {
         </div>
       )
     }
-    return monitor.error ? <ErrorPanel error={monitor.error} onRetry={monitor.refresh} /> : <p className="muted">불러오는 중…</p>
+    return monitor.error ? <ErrorPanel error={monitor.error} onRetry={retryAll} /> : <p className="muted">불러오는 중…</p>
   }
 
   /** 버튼 동작 공통: 처리 중 표시 → 실행 → 성공/실패 알림 */
@@ -204,7 +213,7 @@ export default function MonitorDetailPage() {
               ))}
             </div>
           ) : uptime.error ? (
-            <ErrorPanel error={uptime.error} onRetry={uptime.refresh} />
+            <ErrorPanel error={uptime.error} onRetry={retryAll} />
           ) : (
             <p className="muted">불러오는 중…</p>
           )}
@@ -229,7 +238,7 @@ export default function MonitorDetailPage() {
             <ResponseTimeChart data={chart.data} />
           </Suspense>
         ) : chart.error ? (
-          <ErrorPanel error={chart.error} onRetry={chart.refresh} />
+          <ErrorPanel error={chart.error} onRetry={retryAll} />
         ) : (
           <p className="muted chart-empty">불러오는 중…</p>
         )}
@@ -269,7 +278,7 @@ export default function MonitorDetailPage() {
             </>
           )
         ) : incidents.error ? (
-          <ErrorPanel error={incidents.error} onRetry={incidents.refresh} />
+          <ErrorPanel error={incidents.error} onRetry={retryAll} />
         ) : (
           <p className="muted">불러오는 중…</p>
         )}
@@ -324,7 +333,7 @@ export default function MonitorDetailPage() {
             </>
           )
         ) : checks.error ? (
-          <ErrorPanel error={checks.error} onRetry={checks.refresh} />
+          <ErrorPanel error={checks.error} onRetry={retryAll} />
         ) : (
           <p className="muted">불러오는 중…</p>
         )}

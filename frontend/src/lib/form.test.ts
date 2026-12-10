@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Monitor } from '../api/types'
-import { EMPTY_FORM, fieldErrorMap, formFromMonitor, toRequest, type MonitorForm } from './form'
+import { checkForm, EMPTY_FORM, EMPTY_NEW_WEBHOOK_MESSAGE, fieldErrorMap, formFromMonitor, toRequest, type MonitorForm } from './form'
 
 const URL = 'https://discord.com/api/webhooks/1/abcd'
 const base: MonitorForm = { ...EMPTY_FORM, name: ' ERP 1 ', target: ' https://erp.local/health ' }
@@ -15,8 +15,14 @@ describe('Webhook 3가지 선택 → 요청 본문', () => {
   it('수정: 새 주소 = 그 주소(앞뒤 공백 제거)', () => {
     expect(toRequest({ ...base, webhookChoice: 'replace', webhookUrl: ` ${URL} ` }, 'edit').discordWebhookUrl).toBe(URL)
   })
-  it('수정: 새 주소를 골랐는데 비우면 ""(서버가 삭제로 처리)', () => {
-    expect(toRequest({ ...base, webhookChoice: 'replace', webhookUrl: '' }, 'edit').discordWebhookUrl).toBe('')
+  it('수정: 새 주소를 골랐는데 비우면 저장 전에 막는다(보내면 ""라서 서버가 삭제로 처리하므로)', () => {
+    expect(checkForm({ ...base, webhookChoice: 'replace', webhookUrl: '  ' }, 'edit')).toEqual({ discordWebhookUrl: EMPTY_NEW_WEBHOOK_MESSAGE })
+    expect(checkForm({ ...base, webhookChoice: 'replace', webhookUrl: URL }, 'edit')).toEqual({})
+    expect(checkForm({ ...base, webhookChoice: 'keep' }, 'edit')).toEqual({})
+    expect(checkForm({ ...base, webhookChoice: 'remove' }, 'edit')).toEqual({})
+  })
+  it('등록: Webhook 칸이 비어도 막지 않는다(알림 없음)', () => {
+    expect(checkForm({ ...base, webhookUrl: '' }, 'create')).toEqual({})
   })
   it('등록: 비우면 null, 넣으면 주소', () => {
     expect(toRequest({ ...base, webhookUrl: '' }, 'create').discordWebhookUrl).toBeNull()

@@ -29,6 +29,7 @@ export function usePolling<T>(loader: () => Promise<T>, intervalMs: number | nul
   })
 
   useEffect(() => {
+    // 화면을 떠났거나 key가 바뀐 뒤 늦게 도착한 응답은 버린다(옛 응답이 새 화면 값을 덮어쓰지 않게)
     let cancelled = false
     const load = async () => {
       try {
@@ -38,6 +39,7 @@ export function usePolling<T>(loader: () => Promise<T>, intervalMs: number | nul
         if (!cancelled) setState((prev) => ({ ...prev, error }))
       }
     }
+    // void = "결과(Promise)를 기다리지 않고 시작만 한다"는 표시. 오류는 load 안의 catch가 처리한다
     void load()
     const timer = intervalMs === null ? undefined : window.setInterval(() => {
       if (!document.hidden) void load()
