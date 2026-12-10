@@ -12,7 +12,23 @@
 | Cache / Lock | Redis 8 | 적용 |
 | Messaging | Kafka 4 (KRaft) | 적용 |
 | Infra | Docker / docker-compose | 적용 |
-| Frontend | React (Vite) | 도입 예정 |
+| Frontend | React 19 + TypeScript (Vite, React Router, Recharts) | 적용 |
+
+## 화면
+
+브라우저 하나로 모니터 등록·상태 확인·장애 이력을 본다(`frontend/`, 실행 방법은 아래 [화면 실행](#화면-실행)). 아래 캡처는 데모용으로 24시간 확인 기록을 넣은 로컬 환경이며, 디스코드 Webhook은 화면 어디에도 원문이 나오지 않는다(끝 4자리만).
+
+| 대시보드 — 10초마다 자동 새로고침, 장애 모니터가 맨 위 |
+|---|
+| ![대시보드](docs/screenshots/dashboard.png) |
+
+| 모니터 상세 — 가동률 24h·7d·30d, 응답 시간 그래프(빨간 막대 = 실패), 장애 이력·확인 기록 |
+|---|
+| ![모니터 상세](docs/screenshots/monitor-detail.png) |
+
+| 모니터 등록 — 방식별 입력 예시, 잘못 넣으면 서버가 알려 준 이유가 칸 아래에 |
+|---|
+| ![모니터 등록](docs/screenshots/monitor-form.png) |
 
 ## 아키텍처
 
@@ -94,6 +110,10 @@ Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms
 
 **가동률(시간 기준)** = (감시 시간 − 장애 시간) ÷ 감시 시간. 감시 시간은 기간(24시간·7일·30일)에서 **일시정지한 시간**과 등록 전 시간을 뺀 것이고, 장애 시간은 장애 이력(연속 3번 실패로 DOWN이 된 때부터 복구까지 = 디스코드 장애 알림부터 복구 알림까지) 중 정지와 겹친 부분을 뺀 것이다. 그래서 점검하려고 정지해 둔 시간은 가동률을 깎지 않는다. 예: 24시간 중 1시간 장애 → 95.83%. 소수 둘째 자리에서 **버림**이라 장애가 조금이라도 있으면 100.00이 나오지 않고, 감시한 시간이 없으면(기간 내내 정지) `null`이다. 정지 이력(`monitor_pause`)은 7단계 배포부터 쌓이므로 그 전의 정지 기간은 알 수 없다(배포 때 이미 정지 중이던 모니터는 마지막 수정 시각부터 정지로 기록).
 
+### 화면 동작 (구현됨)
+
+React + TypeScript 화면 4개(대시보드 `/`, 모니터 상세 `/monitors/:id`, 등록·수정 `/monitors/new`·`/monitors/:id/edit`, 장애 이력 `/incidents`)가 위 조회 API와 모니터 API만 부른다(백엔드 변경 없음). 대시보드는 10초마다 `GET /api/dashboard`를 다시 부르고(브라우저 탭이 안 보이면 쉼), 서버 캐시가 상태 변경 즉시 지워지므로 백엔드가 DOWN으로 판정한 뒤 **10초 안에** 빨강으로 바뀐다(실측 2회 8.7초·9.3초). 응답 타입은 `frontend/src/api/types.ts` 한 파일에 백엔드 DTO와 같은 모양으로 모아 두었다. 수정 화면의 Webhook은 "변경 안 함(null) / 새 주소 / 삭제(빈 문자열)" 중 고르고, 서버가 준 입력 오류(`fieldErrors`)는 해당 칸 아래에 그대로 보인다. 백엔드가 꺼져 있으면 하얀 화면 대신 "서버에 연결할 수 없습니다"와 다시 시도 버튼이 나온다.
+
 ## 실행
 
 사전 준비: Docker Desktop, JDK 21
@@ -115,6 +135,34 @@ docker compose up -d
 - DB 테이블은 앱 시작 시 Flyway(`src/main/resources/db/migration`)가 만듭니다.
 - 테스트(`./gradlew build`)는 Testcontainers가 컨테이너를 직접 띄우므로 `docker compose`를 켜지 않아도 됩니다 (Docker만 실행 중이면 됨).
 
+**Windows PowerShell에서 실행할 때** (같은 순서, 프로젝트 폴더에서)
+
+```powershell
+Copy-Item .env.example .env        # 처음 한 번
+docker compose up -d
+.\gradlew.bat bootRun
+```
+
+- `docker`를 찾을 수 없다고 나오면(Docker Desktop을 설치했는데 PATH에 없을 때) 그 창에서만 경로를 더한다:
+  `$env:Path += ";C:\Program Files\Docker\Docker\resources\bin"`
+  (Docker Desktop을 사용자 폴더에 설치했다면 `$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin`)
+- `JAVA_HOME is not set` 또는 Java 버전 오류가 나오면 JDK 21 경로를 그 창에만 지정한다(경로는 설치한 곳으로):
+  `$env:JAVA_HOME = "C:\Users\<사용자>\.jdks\openjdk-21.0.2"`
+
+### 화면 실행
+
+백엔드(위 1~3번, http://localhost:8080)와 `docker compose`가 **먼저 켜져 있어야** 합니다. Node.js 20 이상이 필요합니다(설치 확인: `node -v`).
+
+```powershell
+cd frontend
+npm install     # 처음 한 번 (node_modules 폴더가 생김)
+npm run dev     # → 브라우저에서 http://localhost:5173
+```
+
+- 화면(5173)이 `/api` 요청을 백엔드(8080)로 대신 넘겨 주므로(Vite 프록시) 백엔드에 CORS 설정이 없어도 됩니다.
+- 끄려면 그 창에서 `Ctrl + C`. 자세한 내용은 [`frontend/README.md`](frontend/README.md).
+- 운영용 배포(스프링에 포함하거나 nginx로 서빙)는 9단계에서 정합니다.
+
 ### 포트
 
 | 서비스 | 호스트 포트 | 비고 |
@@ -124,6 +172,7 @@ docker compose up -d
 | Redis | 6379 | |
 | Kafka | 9092 | 컨테이너끼리는 `kafka:29092` |
 | Kafka UI | 8089 | http://localhost:8089 |
+| 화면 (Vite 개발 서버) | 5173 | http://localhost:5173 (`npm run dev`) |
 
 ## API
 
