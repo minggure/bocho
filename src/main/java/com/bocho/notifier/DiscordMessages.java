@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 
 import com.bocho.check.message.FailureReason;
 import com.bocho.check.message.MonitorStatusChangedMessage;
+import com.bocho.common.text.KoreanDuration;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -79,38 +80,12 @@ class DiscordMessages {
 		if (reason == null) {
 			return "알 수 없음";
 		}
-		return switch (reason) {
-			case TIMEOUT -> "응답 시간 초과";
-			case CONNECTION_REFUSED -> "연결 거부 (포트 닫힘)";
-			case CONNECTION_FAILED -> "연결 실패 (네트워크 문제)";
-			case DNS_FAILURE -> "도메인을 찾을 수 없음";
-			case UNEXPECTED_STATUS -> "응답 코드 이상";
-			case SSL_ERROR -> "인증서(HTTPS) 오류";
-			case BLOCKED_ADDRESS -> "내부 주소 차단 (설정 확인 필요)";
-			case PING_UNAVAILABLE -> "서버에서 ping을 쓸 수 없음";
-			case UNKNOWN -> "알 수 없는 오류";
-		};
+		return reason.description();
 	}
 
 	/** 243 → "4분 3초", 3600 → "1시간", 0 → "0초" */
 	static String duration(Long seconds) {
-		if (seconds == null) {
-			return "알 수 없음";
-		}
-		long h = seconds / 3600;
-		long m = (seconds % 3600) / 60;
-		long s = seconds % 60;
-		StringBuilder text = new StringBuilder();
-		if (h > 0) {
-			text.append(h).append("시간 ");
-		}
-		if (m > 0) {
-			text.append(m).append("분 ");
-		}
-		if (s > 0 || text.isEmpty()) {
-			text.append(s).append("초");
-		}
-		return text.toString().trim();
+		return KoreanDuration.format(seconds);
 	}
 
 	private String time(OffsetDateTime time) {

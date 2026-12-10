@@ -48,8 +48,10 @@ import com.bocho.monitor.MonitorStatus;
 import com.bocho.monitor.MonitorType;
 import com.bocho.monitor.dto.MonitorRequest;
 import com.bocho.monitor.dto.MonitorResponse;
+import com.bocho.query.DashboardService;
 import com.bocho.schedule.MutableClock;
 import com.bocho.worker.TopicReader;
+import com.jayway.jsonpath.JsonPath;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -125,6 +127,9 @@ class ProcessorTests {
 
 	@Autowired
 	JsonMapper jsonMapper;
+
+	@Autowired
+	DashboardService dashboardService;
 
 	TopicReader events;
 
@@ -467,6 +472,46 @@ class ProcessorTests {
 	}
 
 	// ---------- Kafka 소비 경로 ----------
+
+	// ---------- 대시보드 캐시 무효화 (7단계) ----------
+
+	/** 상태가 바뀌면(첫 UP, DOWN, 복구) 대시보드 캐시가 지워져 다음 요청이 새 상태를 계산한다 (5초를 기다리지 않음) */
+	@Test
+	void statusChangesEvictDashboardCacheImmediately() {
+		long id = createMonitor("캐시 확인");
+		this.redis.delete("bocho:dashboard");
+		assertThat(this.dashboardService.dashboard().cacheHit()).isFalse();
+		assertThat(this.dashboardService.dashboard().cacheHit()).isTrue();
+
+		process(success(id)); // UNKNOWN → UP
+		DashboardService.Result afterUp = this.dashboardService.dashboard();
+		assertThat(afterUp.cacheHit()).isFalse();
+		assertThat(dashboardField(afterUp, id, "status")).isEqualTo("UP");
+		assertThat(this.dashboardService.dashboard().cacheHit()).isTrue();
+
+		process(failure(id, FailureReason.TIMEOUT), failure(id, FailureReason.TIMEOUT));
+		assertThat(this.dashboardService.dashboard().cacheHit()).isTrue(); // 실패 2번은 상태 변경 아님 → 캐시 유지
+
+		process(failure(id, FailureReason.TIMEOUT)); // → DOWN
+		DashboardService.Result afterDown = this.dashboardService.dashboard();
+		assertThat(afterDown.cacheHit()).isFalse();
+		assertThat(dashboardField(afterDown, id, "status")).isEqualTo("DOWN");
+		assertThat(dashboardField(afterDown, id, "ongoingIncidentStartedAt")).isNotNull();
+
+		this.dashboardService.dashboard();
+		process(success(id)); // 복구
+		DashboardService.Result afterRecovery = this.dashboardService.dashboard();
+		assertThat(afterRecovery.cacheHit()).isFalse();
+		assertThat(dashboardField(afterRecovery, id, "status")).isEqualTo("UP");
+		assertThat(dashboardField(afterRecovery, id, "ongoingIncidentStartedAt")).isNull();
+		publishedEvents(id);
+	}
+
+	static Object dashboardField(DashboardService.Result result, long id, String field) {
+		List<Object> values = JsonPath.read(result.json(), "$.monitors[?(@.id == " + id + ")]." + field);
+		assertThat(values).hasSize(1);
+		return values.get(0);
+	}
 
 	@Test
 	void listenerSkipsMalformedAndStoresDuplicateOnce() throws Exception {

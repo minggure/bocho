@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.bocho.check.message.CheckResultMessage;
 import com.bocho.check.message.MonitorStatusChangedMessage;
+import com.bocho.monitor.MonitorChangedEvent;
 import com.bocho.monitor.MonitorStatus;
 
 import tools.jackson.databind.json.JsonMapper;
@@ -42,10 +44,13 @@ class StatusTransitioner {
 
 	private final Clock clock;
 
-	StatusTransitioner(JdbcTemplate jdbc, JsonMapper jsonMapper, Clock clock) {
+	private final ApplicationEventPublisher eventPublisher;
+
+	StatusTransitioner(JdbcTemplate jdbc, JsonMapper jsonMapper, Clock clock, ApplicationEventPublisher eventPublisher) {
 		this.jdbc = jdbc;
 		this.jsonMapper = jsonMapper;
 		this.clock = clock;
+		this.eventPublisher = eventPublisher;
 	}
 
 	/**
@@ -68,6 +73,7 @@ class StatusTransitioner {
 				monitor.name(), previous, MonitorStatus.DOWN, result.failureReason(), result.errorMessage(), incidentId,
 				changedAt(result), null);
 		insertOutbox(event);
+		changed(monitor.id());
 		return event;
 	}
 
@@ -100,6 +106,7 @@ class StatusTransitioner {
 				monitor.name(), MonitorStatus.DOWN, MonitorStatus.UP, null, null, incidentId, changedAt(result),
 				downtimeSeconds);
 		insertOutbox(event);
+		changed(monitor.id());
 		return event;
 	}
 
@@ -109,9 +116,18 @@ class StatusTransitioner {
 	 */
 	@Transactional
 	public boolean markFirstUp(CheckResultStore.MonitorSnapshot monitor, CheckResultMessage result) {
-		return this.jdbc.update(
+		boolean updated = this.jdbc.update(
 				"UPDATE monitor SET status = 'UP', status_changed_at = ? WHERE id = ? AND status = 'UNKNOWN' AND enabled = TRUE",
 				toLocal(result), monitor.id()) > 0;
+		if (updated) {
+			changed(monitor.id());
+		}
+		return updated;
+	}
+
+	/** 대시보드 캐시를 지우라는 신호. 받는 쪽이 커밋 뒤에 처리하므로 롤백되면 아무 일도 없다 */
+	private void changed(long monitorId) {
+		this.eventPublisher.publishEvent(new MonitorChangedEvent(monitorId));
 	}
 
 	private long insertIncident(long monitorId, LocalDateTime startedAt, String reason, String errorMessage) {

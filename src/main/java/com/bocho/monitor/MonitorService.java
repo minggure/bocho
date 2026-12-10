@@ -19,9 +19,13 @@ public class MonitorService {
 
 	private final ApplicationEventPublisher eventPublisher;
 
-	public MonitorService(MonitorRepository monitorRepository, ApplicationEventPublisher eventPublisher) {
+	private final MonitorPauseHistory pauseHistory;
+
+	public MonitorService(MonitorRepository monitorRepository, ApplicationEventPublisher eventPublisher,
+			MonitorPauseHistory pauseHistory) {
 		this.monitorRepository = monitorRepository;
 		this.eventPublisher = eventPublisher;
+		this.pauseHistory = pauseHistory;
 	}
 
 	@Transactional
@@ -32,6 +36,7 @@ public class MonitorService {
 		Monitor saved = this.monitorRepository.save(monitor);
 		// 등록 즉시 첫 체크 (스케줄 반영은 커밋 뒤에 일어남)
 		this.eventPublisher.publishEvent(MonitorScheduleEvent.scheduleNow(saved));
+		this.eventPublisher.publishEvent(new MonitorChangedEvent(saved.getId()));
 		return MonitorResponse.from(saved);
 	}
 
@@ -69,6 +74,7 @@ public class MonitorService {
 			// 감시 대상이 바뀌면 옛 대상의 연속 실패 횟수는 의미가 없다
 			this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
 		}
+		this.eventPublisher.publishEvent(new MonitorChangedEvent(id));
 		return flushAndRespond(monitor);
 	}
 
@@ -77,14 +83,20 @@ public class MonitorService {
 		this.monitorRepository.delete(find(id));
 		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
 		this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
+		this.eventPublisher.publishEvent(new MonitorChangedEvent(id));
 	}
 
+	/** 활성 → 정지일 때만 정지 이력을 연다. 이미 정지 중이면 이력은 그대로 (새 행 없음) */
 	@Transactional
 	public MonitorResponse pause(Long id) {
 		Monitor monitor = find(id);
+		if (monitor.isEnabled()) {
+			this.pauseHistory.open(id);
+		}
 		monitor.pause();
 		this.eventPublisher.publishEvent(MonitorScheduleEvent.remove(id));
 		this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
+		this.eventPublisher.publishEvent(new MonitorChangedEvent(id));
 		return flushAndRespond(monitor);
 	}
 
@@ -94,8 +106,10 @@ public class MonitorService {
 		// 정지 상태에서 재개할 때만 즉시 체크. 이미 활성이면 기존 스케줄 유지
 		if (!monitor.isEnabled()) {
 			monitor.resume();
+			this.pauseHistory.close(id);
 			this.eventPublisher.publishEvent(MonitorScheduleEvent.scheduleNow(monitor));
 			this.eventPublisher.publishEvent(new MonitorJudgementResetEvent(id));
+			this.eventPublisher.publishEvent(new MonitorChangedEvent(id));
 		}
 		return flushAndRespond(monitor);
 	}

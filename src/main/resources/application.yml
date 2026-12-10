@@ -110,6 +110,12 @@ bocho:
     dispatch-interval-ms: 1000
     claim-timeout: 30s
     max-concurrent-sends: 20
+  query:
+    # 대시보드 응답을 Redis에 두는 시간. 상태 변경·등록·수정·삭제·정지·재개 때는 기다리지 않고 바로 지운다
+    dashboard-cache-ttl: 5s
+    # Redis가 느리거나 죽었을 때 이만큼만 기다리고 DB에서 바로 계산. 한 번 실패하면 retry-after 동안 Redis를 건너뜀
+    cache-timeout: 300ms
+    cache-retry-after: 10s
   security:
     # 내부 주소(localhost·사설 IP) 감시 허용. 기본 false(막음). 개발할 때만 .env에서 true
     allow-private-targets: ${BOCHO_ALLOW_PRIVATE_TARGETS:false}
