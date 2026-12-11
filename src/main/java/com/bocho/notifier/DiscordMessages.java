@@ -19,7 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * 디스코드에 보낼 메시지(JSON) 만들기. 내용은 embed(색 막대가 있는 카드) 하나.
  * <ul>
- * <li>장애: 빨강, 🔴 [장애] 이름 — 대상, 방식, 이유(한국어), 오류 설명, 발생 시각</li>
+ * <li>장애: 빨강, 🔴 [장애] 이름 — 대상, 방식, 이유(한국어), 발생 시각. 오류 원문(예: 자바 예외 이름)은 맨 아래 작은 글씨(footer)로만</li>
+ * <li>장애 진행 중(장애 중에 Webhook을 새로 넣음): 🔴 [장애 진행 중] 이름 — 장애 시작 시각 + "알림 주소 등록 시점에 이미 장애 중"</li>
  * <li>복구: 초록, 🟢 [복구] 이름 — 대상, 장애 시간, 복구 시각</li>
  * <li>{@code allowed_mentions.parse = []}: 이름에 @everyone 같은 글자가 있어도 아무도 호출(멘션)되지 않는다</li>
  * <li>디스코드 글자 수 한도(제목 256, 항목 값 1024 등)를 넘지 않게 자른다</li>
@@ -49,15 +50,26 @@ class DiscordMessages {
 	}
 
 	String down(MonitorStatusChangedMessage event, NotificationStore.MonitorTarget monitor) {
+		boolean ongoing = event.webhookRegisteredAt() != null;
 		List<Map<String, Object>> fields = new ArrayList<>();
 		fields.add(field("대상", monitor.target(), false));
 		fields.add(field("방식", monitor.type(), true));
 		fields.add(field("이유", reason(event.failureReason()), true));
-		if (event.errorMessage() != null && !event.errorMessage().isBlank()) {
-			fields.add(field("오류 설명", cut(event.errorMessage(), 200), false));
+		if (ongoing) {
+			fields.add(field("장애 시작 시각", time(event.changedAt()), false));
+			fields.add(field("안내", "알림 주소를 등록할 때(" + time(event.webhookRegisteredAt())
+					+ ") 이미 장애가 진행 중이었습니다. 복구되면 복구 알림이 옵니다.", false));
 		}
-		fields.add(field("발생 시각", time(event.changedAt()), false));
-		return json(embed("🔴 [장애] " + monitor.name(), RED, fields, event.changedAt()));
+		else {
+			fields.add(field("발생 시각", time(event.changedAt()), false));
+		}
+		Map<String, Object> embed = embed((ongoing ? "🔴 [장애 진행 중] " : "🔴 [장애] ") + monitor.name(), RED, fields,
+				event.changedAt());
+		if (event.errorMessage() != null && !event.errorMessage().isBlank()) {
+			// 원문(예: SocketTimeoutException: Connect timed out)은 개발자용 → 카드 맨 아래 작은 글씨로
+			embed.put("footer", Map.of("text", "Bocho 서버 감시 · 원문: " + cut(event.errorMessage(), 200)));
+		}
+		return json(embed);
 	}
 
 	String recovery(MonitorStatusChangedMessage event, NotificationStore.MonitorTarget monitor) {

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import com.bocho.check.message.CheckResultMessage;
 import com.bocho.check.message.FailureReason;
 import com.bocho.check.message.MonitorStatusChangedMessage;
+import com.bocho.connectivity.ConnectivityMonitor;
 import com.bocho.monitor.MonitorStatus;
 import com.bocho.processor.CheckResultStore.MonitorSnapshot;
 
@@ -24,7 +25,8 @@ import com.bocho.processor.CheckResultStore.MonitorSnapshot;
  * <ol>
  * <li>모니터가 없거나(삭제) 정지 중인 결과는 버린다</li>
  * <li>나머지를 SQL 한 문장으로 저장한다 (같은 requestId는 한 번만)</li>
- * <li>모니터별로 예정 시각 순서대로 연속 실패를 센다 (Redis) — PING_UNAVAILABLE과 오래된 결과는 세지 않는다</li>
+ * <li>모니터별로 예정 시각 순서대로 연속 실패를 센다 (Redis) — PING_UNAVAILABLE과 오래된 결과는 세지 않는다.
+ * <b>내 쪽 네트워크가 끊긴 동안(LOST)의 실패</b>도 세지 않는다 → 새 DOWN·장애 알림 없음. 성공은 평소대로 (DOWN이면 복구)</li>
  * <li>기준에 닿으면 상태를 바꾸고(DB) 장애 이력·이벤트를 남긴다 — 상태가 <b>바뀔 때만</b> 이벤트</li>
  * </ol>
  * <pre>
@@ -53,17 +55,20 @@ public class ResultProcessor {
 
 	private final Clock clock;
 
+	private final ConnectivityMonitor connectivity;
+
 	/** monitorId → 마지막으로 PING_UNAVAILABLE 경고를 찍은 시각 */
 	private final Map<Long, Instant> pingWarnedAt = new ConcurrentHashMap<>();
 
 	ResultProcessor(CheckResultStore store, FailureCounter counter, StatusTransitioner transitioner,
-			ProcessorStats stats, ProcessorProperties properties, Clock clock) {
+			ProcessorStats stats, ProcessorProperties properties, Clock clock, ConnectivityMonitor connectivity) {
 		this.store = store;
 		this.counter = counter;
 		this.transitioner = transitioner;
 		this.stats = stats;
 		this.properties = properties;
 		this.clock = clock;
+		this.connectivity = connectivity;
 	}
 
 	public void process(List<CheckResultMessage> results) {
@@ -96,7 +101,13 @@ public class ResultProcessor {
 
 	private void judge(MonitorSnapshot monitor, List<CheckResultMessage> results) {
 		MonitorStatus status = monitor.status();
+		boolean lost = this.connectivity.current().lost();
 		for (CheckResultMessage result : results) {
+			if (lost && !result.success()) {
+				// 내 쪽 끊김: 상대 서버 탓인지 알 수 없는 실패 → 기록만 남기고 판정에서 뺀다 (DOWN이면 DOWN 그대로)
+				this.stats.recordConnectivityHeld();
+				continue;
+			}
 			if (result.failureReason() == FailureReason.PING_UNAVAILABLE) {
 				this.stats.recordPingUnavailable();
 				warnPingUnavailable(monitor);

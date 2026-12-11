@@ -9,6 +9,8 @@ import java.util.Optional;
 
 import org.springframework.stereotype.Service;
 
+import com.bocho.connectivity.ConnectivityMonitor;
+import com.bocho.connectivity.ConnectivitySnapshot;
 import com.bocho.monitor.MonitorStatus;
 import com.bocho.monitor.MonitorType;
 import com.bocho.query.dto.DashboardResponse;
@@ -29,11 +31,15 @@ public class DashboardService {
 
 	private final JsonMapper jsonMapper;
 
-	DashboardService(QueryStore store, QueryTimes times, DashboardCache cache, JsonMapper jsonMapper) {
+	private final ConnectivityMonitor connectivity;
+
+	DashboardService(QueryStore store, QueryTimes times, DashboardCache cache, JsonMapper jsonMapper,
+			ConnectivityMonitor connectivity) {
 		this.store = store;
 		this.times = times;
 		this.cache = cache;
 		this.jsonMapper = jsonMapper;
+		this.connectivity = connectivity;
 	}
 
 	/** @param json 응답 본문, @param cacheHit 캐시에서 왔는지 */
@@ -103,7 +109,14 @@ public class DashboardService {
 		}
 		DashboardResponse.Summary summary = new DashboardResponse.Summary(monitors.size(), up, down, unknown, paused,
 				openIncidents, failedNotifications);
-		return new DashboardResponse(this.times.toOffset(now), summary, rows);
+		return new DashboardResponse(this.times.toOffset(now), summary, rows, connectivity());
+	}
+
+	/** 끊김 감지 상태. 바뀌면 캐시를 지우므로({@link DashboardCacheInvalidator}) 캐시에 들어 있어도 곧바로 새 값이 나간다 */
+	private DashboardResponse.Connectivity connectivity() {
+		ConnectivitySnapshot s = this.connectivity.current();
+		return new DashboardResponse.Connectivity(s.status().name(),
+				(s.since() != null) ? s.since().atZone(this.times.zone()).toOffsetDateTime() : null, s.referenceTargets());
 	}
 
 	private static Map<Long, List<QueryStore.SpanRow>> byMonitor(List<QueryStore.SpanRow> spans) {

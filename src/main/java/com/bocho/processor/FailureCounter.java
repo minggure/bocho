@@ -1,8 +1,11 @@
 package com.bocho.processor;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -59,6 +62,22 @@ public class FailureCounter {
 	/** 정지·재개·삭제·대상 변경 때: 처음부터 다시 센다 */
 	public void reset(long monitorId) {
 		this.redis.delete(KEY_PREFIX + monitorId);
+	}
+
+	/**
+	 * 모든 모니터의 횟수를 지운다 (내 쪽 끊김이 시작·끝날 때). SCAN으로 조금씩 찾아서 Redis를 오래 붙잡지 않는다.
+	 * @return 지운 키 수
+	 */
+	public long resetAll() {
+		List<String> keys = new ArrayList<>();
+		try (Cursor<String> cursor = this.redis.scan(ScanOptions.scanOptions().match(KEY_PREFIX + "*").count(500).build())) {
+			cursor.forEachRemaining(keys::add);
+		}
+		if (keys.isEmpty()) {
+			return 0;
+		}
+		Long deleted = this.redis.delete(keys);
+		return (deleted != null) ? deleted : 0;
 	}
 
 }

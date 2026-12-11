@@ -47,6 +47,7 @@ import com.bocho.monitor.MonitorService;
 import com.bocho.monitor.MonitorStatus;
 import com.bocho.monitor.MonitorType;
 import com.bocho.monitor.dto.MonitorRequest;
+import com.bocho.common.time.DbClock;
 import com.bocho.schedule.MutableClock;
 import com.bocho.worker.TopicReader;
 import com.jayway.jsonpath.JsonPath;
@@ -82,6 +83,18 @@ class NotifierTests {
 		@Primary
 		MutableClock testClock() {
 			return new MutableClock(Instant.parse("2026-12-09T03:30:00Z"), ZoneId.of("Asia/Seoul"));
+		}
+
+		/** 알림 맡기·다음 시도는 DB 시계를 쓴다. 테스트에서는 DB 시계도 멈춘 시계를 따르게 해서 시간을 앞으로 돌린다 */
+		@Bean
+		@Primary
+		DbClock testDbClock(JdbcTemplate jdbc, MutableClock clock) {
+			return new DbClock(jdbc, clock) {
+				@Override
+				public Instant instant() {
+					return clock.instant();
+				}
+			};
 		}
 
 	}
@@ -125,6 +138,9 @@ class NotifierTests {
 
 	@Autowired
 	MutableClock clock;
+
+	@Autowired
+	DbClock dbClock;
 
 	@Autowired
 	NotificationStore store;
@@ -176,8 +192,11 @@ class NotifierTests {
 		assertThat(fields(downBody)).containsEntry("대상", "127.0.0.1:1")
 			.containsEntry("방식", "TCP")
 			.containsEntry("이유", "응답 시간 초과")
-			.containsEntry("오류 설명", "응답 없음 (5초)")
-			.containsEntry("발생 시각", "2026-12-09 12:00:00 (한국 시간)");
+			.containsEntry("발생 시각", "2026-12-09 12:00:00 (한국 시간)")
+			.doesNotContainKey("오류 설명");
+		// 오류 원문은 크게 보이는 칸이 아니라 맨 아래 작은 글씨(footer)에만
+		assertThat((String) JsonPath.read(downBody, "$.embeds[0].footer.text"))
+			.isEqualTo("Bocho 서버 감시 · 원문: 응답 없음 (5초)");
 
 		String upBody = got.get(1).body();
 		assertThat((String) JsonPath.read(upBody, "$.embeds[0].title")).isEqualTo("🟢 [복구] 배차 ERP");
@@ -363,7 +382,8 @@ class NotifierTests {
 		this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN, this.jsonMapper.writeValueAsString(down));
 		long rowId = (Long) row(down.eventId()).get("id");
 		// 보내던 앱이 죽었다: 맡은 표시만 남고(30초) 결과는 기록되지 않음
-		assertThat(this.store.claim(rowId, java.time.LocalDateTime.now(this.clock).plusSeconds(30))).isTrue();
+		java.time.LocalDateTime now = java.time.LocalDateTime.now(this.clock);
+		assertThat(this.store.claim(rowId, now, now.plusSeconds(30))).isTrue();
 		Thread.sleep(1000);
 		assertThat(DISCORD.receivedFor("/7005/")).isEmpty(); // 아직 다른 앱이 맡은 중
 
@@ -376,9 +396,9 @@ class NotifierTests {
 	void twoAppsDoNotSendSameNotificationTwice() throws Exception {
 		// 앱 2대 = 발송기 여러 개가 같은 DB를 본다 (스케줄 발송기 + 직접 만든 2개)
 		NotificationDispatcher second = new NotificationDispatcher(this.store, this.messages, this.sender,
-				this.deadLetters, this.properties, this.jsonMapper, this.clock);
+				this.deadLetters, this.properties, this.jsonMapper, this.dbClock);
 		NotificationDispatcher third = new NotificationDispatcher(this.store, this.messages, this.sender,
-				this.deadLetters, this.properties, this.jsonMapper, this.clock);
+				this.deadLetters, this.properties, this.jsonMapper, this.dbClock);
 		List<String> eventIds = new java.util.ArrayList<>();
 		for (int i = 0; i < 15; i++) {
 			long id = createMonitor("2대 " + i, hook(7100 + i));
@@ -414,6 +434,100 @@ class NotifierTests {
 	}
 
 	// ---------- 보내지 않는 경우 ----------
+
+	@Test
+	void claimUsesDbClockSoAppWithFastClockDoesNotTakeOverClaim() throws Exception {
+		// 진짜 DB 시계 (테스트 전체는 멈춘 시계를 쓰지만 여기서는 실제 DB의 NOW(6))
+		DbClock realDb = new DbClock(this.jdbc, this.clock);
+		assertThat(Duration.between(realDb.instant(), Instant.now()).abs()).isLessThan(Duration.ofSeconds(5));
+
+		long id = createMonitor("시계 어긋남", hook(7006));
+		MonitorStatusChangedMessage down = down(id, "시계 어긋남", FailureReason.TIMEOUT, null);
+		this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN, this.jsonMapper.writeValueAsString(down));
+		long rowId = (Long) row(down.eventId()).get("id");
+		// 앱 A가 DB 시계 기준 30초 동안 맡음
+		java.time.LocalDateTime dbNow = realDb.now();
+		assertThat(this.store.claim(rowId, dbNow, dbNow.plusSeconds(30))).isTrue();
+
+		// 앱 B: 앱 시계가 25초 앞서 있다. 예전처럼 앱 시계로 비교했다면 "맡은 기한 지남"으로 보고 다시 맡았을 것
+		java.time.Clock fastClock = java.time.Clock.offset(java.time.Clock.system(this.clock.getZone()),
+				Duration.ofSeconds(25));
+		java.time.LocalDateTime fastNow = java.time.LocalDateTime.now(fastClock);
+		assertThat(fastNow).isAfter(dbNow.plusSeconds(20));
+		NotificationDispatcher appB = new NotificationDispatcher(this.store, this.messages, this.sender, this.deadLetters,
+				this.properties, this.jsonMapper, new DbClock(this.jdbc, fastClock));
+		assertThat(appB.dispatch()).isZero(); // DB 시계로는 아직 A가 맡은 중
+		Thread.sleep(500);
+		assertThat(DISCORD.receivedFor("/7006/")).isEmpty();
+		assertThat(row(down.eventId())).containsEntry("status", "PENDING");
+		this.jdbc.update("DELETE FROM notification WHERE id = ?", rowId);
+	}
+
+	// ---------- 늦게 넣은 Webhook ----------
+
+	@Test
+	void addingWebhookToDownMonitorSendsOngoingDownOnceAndSameAddressSendsNothing() throws Exception {
+		long id = createMonitor("늦은 주소", null);
+		long incidentId = makeDown(id, "TIMEOUT");
+
+		// 같은 요청에서 주소를 넣으면 "장애 진행 중" 알림 1건
+		this.monitorService.update(id, request("늦은 주소", hook(7201)));
+		List<FakeDiscordServer.Received> got = DISCORD.await(1, Duration.ofSeconds(20));
+		assertThat(got).hasSize(1);
+		assertThat(got.get(0).uri()).isEqualTo("/api/webhooks/7201/" + TOKEN);
+		String body = got.get(0).body();
+		assertThat((String) JsonPath.read(body, "$.embeds[0].title")).isEqualTo("🔴 [장애 진행 중] 늦은 주소");
+		assertThat(fields(body)).containsEntry("장애 시작 시각", "2026-12-09 12:10:00 (한국 시간)")
+			.containsEntry("이유", "응답 시간 초과")
+			.containsKey("안내");
+		assertThat((String) fields(body).get("안내")).contains("이미 장애가 진행 중");
+		Map<String, Object> sent = this.jdbc.queryForMap(
+				"SELECT kind, incident_id, status FROM notification WHERE monitor_id = ? AND kind = 'DOWN'", id);
+		assertThat(sent).containsEntry("kind", "DOWN").containsEntry("incident_id", incidentId);
+		awaitCount(id, "SENT", 1);
+
+		// 같은 주소로 다시 저장, 칸을 보내지 않음(유지) → 0건
+		this.monitorService.update(id, request("늦은 주소", hook(7201)));
+		this.monitorService.update(id, request("늦은 주소 이름만", null));
+		Thread.sleep(1500);
+		assertThat(DISCORD.receivedFor("/7201/")).hasSize(1);
+		assertThat(count("SELECT COUNT(*) FROM notification WHERE monitor_id = ?", id)).isEqualTo(1);
+
+		// 다른 주소로 바꾸면 그 주소로 1건 더
+		this.monitorService.update(id, request("늦은 주소", hook(7202)));
+		assertThat(DISCORD.await(2, Duration.ofSeconds(20))).hasSize(2);
+		assertThat(DISCORD.receivedFor("/7202/")).hasSize(1);
+	}
+
+	@Test
+	void addingWebhookToPausedOrHealthyMonitorSendsNothing() throws Exception {
+		long paused = createMonitor("정지 중 장애", null);
+		makeDown(paused, "TIMEOUT");
+		this.monitorService.pause(paused);
+		this.monitorService.update(paused, request("정지 중 장애", hook(7203)));
+
+		long healthy = createMonitor("정상", null);
+		this.jdbc.update("UPDATE monitor SET status = 'UP' WHERE id = ?", healthy);
+		this.monitorService.update(healthy, request("정상", hook(7204)));
+
+		Thread.sleep(1500);
+		assertThat(DISCORD.received()).isEmpty();
+		assertThat(count("SELECT COUNT(*) FROM notification WHERE monitor_id IN (" + paused + ", " + healthy + ")",
+				null)).isZero();
+	}
+
+	@Test
+	void ongoingDownIsNotQueuedTwiceWhilePending() throws Exception {
+		DISCORD.always("/7205/", 503, "{}"); // 첫 알림이 재시도 대기(PENDING)로 남게
+		DISCORD.always("/7206/", 503, "{}");
+		long id = createMonitor("재시도 중 주소 변경", null);
+		makeDown(id, "TIMEOUT");
+		this.monitorService.update(id, request("재시도 중 주소 변경", hook(7205)));
+		this.monitorService.update(id, request("재시도 중 주소 변경", hook(7206)));
+		// 아직 못 보낸 장애 알림이 있으면 새로 넣지 않는다 (보낼 때 최신 주소로 간다)
+		assertThat(count("SELECT COUNT(*) FROM notification WHERE monitor_id = ? AND kind = 'DOWN'", id)).isEqualTo(1);
+		DISCORD.clearAlways();
+	}
 
 	@Test
 	void skipsWithoutBreakingLaterNotifications() throws Exception {
@@ -492,6 +606,33 @@ class NotifierTests {
 	}
 
 	// ---------- 도우미 ----------
+
+	MonitorRequest request(String name, String webhook) {
+		return new MonitorRequest(name, MonitorType.TCP, "127.0.0.1:1", 60, 5, null, null, webhook);
+	}
+
+	/** 결과처리기 없이 DB만 장애 상태로 만든다 (12:10 시작, 이 시점 알림 없음 = Webhook 없이 DOWN이 된 상황) */
+	long makeDown(long monitorId, String reason) {
+		this.jdbc.update("UPDATE monitor SET status = 'DOWN', status_changed_at = '2026-12-09 12:10:00' WHERE id = ?",
+				monitorId);
+		this.jdbc.update("""
+				INSERT INTO incident (monitor_id, started_at, failure_reason, error_message)
+				VALUES (?, '2026-12-09 12:10:00', ?, 'java.net.SocketTimeoutException: Connect timed out')""", monitorId,
+				reason);
+		return this.jdbc.queryForObject("SELECT id FROM incident WHERE monitor_id = ? AND ended_at IS NULL", Long.class,
+				monitorId);
+	}
+
+	void awaitCount(long monitorId, String status, int expected) throws InterruptedException {
+		long deadline = System.nanoTime() + Duration.ofSeconds(20).toNanos();
+		while (count("SELECT COUNT(*) FROM notification WHERE monitor_id = ? AND status = '" + status + "'",
+				monitorId) < expected) {
+			if (System.nanoTime() > deadline) {
+				throw new AssertionError(status + " " + expected + "건이 안 됨: monitor " + monitorId);
+			}
+			Thread.sleep(20);
+		}
+	}
 
 	long createMonitor(String name, String webhook) {
 		return this.monitorService
@@ -607,7 +748,8 @@ class NotifierTests {
 	}
 
 	long count(String sql, Object arg) {
-		Long value = this.jdbc.queryForObject(sql, Long.class, arg);
+		Long value = (arg != null) ? this.jdbc.queryForObject(sql, Long.class, arg)
+				: this.jdbc.queryForObject(sql, Long.class);
 		return (value != null) ? value : 0;
 	}
 

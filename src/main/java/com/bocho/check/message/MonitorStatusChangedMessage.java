@@ -16,6 +16,7 @@ import com.bocho.monitor.MonitorStatus;
  * @param incidentId 열리거나 닫힌 장애 이력 id
  * @param changedAt 상태를 바꾼 확인 결과의 확인 시각
  * @param downtimeSeconds 복구(DOWN → UP)일 때 장애 지속 시간(초). DOWN이 될 때는 null
+ * @param webhookRegisteredAt 장애 중에 Webhook을 새로 넣어 보내는 "장애 진행 중" 알림이면 그 등록 시각. 보통 알림은 null
  */
 public record MonitorStatusChangedMessage(
 		String eventId,
@@ -27,6 +28,15 @@ public record MonitorStatusChangedMessage(
 		String errorMessage,
 		Long incidentId,
 		OffsetDateTime changedAt,
-		Long downtimeSeconds) {
+		Long downtimeSeconds,
+		OffsetDateTime webhookRegisteredAt) {
+
+	/** 상태가 바뀔 때의 보통 통보 (webhookRegisteredAt 없음) */
+	public MonitorStatusChangedMessage(String eventId, Long monitorId, String monitorName, MonitorStatus previousStatus,
+			MonitorStatus currentStatus, FailureReason failureReason, String errorMessage, Long incidentId,
+			OffsetDateTime changedAt, Long downtimeSeconds) {
+		this(eventId, monitorId, monitorName, previousStatus, currentStatus, failureReason, errorMessage, incidentId,
+				changedAt, downtimeSeconds, null);
+	}
 
 }

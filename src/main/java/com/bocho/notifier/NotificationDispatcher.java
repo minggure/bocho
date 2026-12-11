@@ -1,6 +1,5 @@
 package com.bocho.notifier;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -16,6 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.bocho.check.message.MonitorStatusChangedMessage;
+import com.bocho.common.time.DbClock;
 import com.bocho.notifier.NotificationStore.Kind;
 import com.bocho.notifier.NotificationStore.MonitorTarget;
 import com.bocho.notifier.NotificationStore.Pending;
@@ -32,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <li>앱 2대: 알림을 보내기 전에 "맡기"(claim)를 해서 한 대만 보낸다. 맡은 앱이 죽으면 30초 뒤 다른 앱이(또는 재시작한 앱이) 이어서 보낸다</li>
  * </ul>
  * 기다리는 상태가 DB에 있으므로 앱을 껐다 켜도 재시도가 이어진다.
+ * 맡은 기한·다음 시도 시각은 <b>DB 시계</b>({@link DbClock})로 정하고 비교한다 → 앱마다 시계가 어긋나도 중복 발송이 없다.
  */
 @Component
 class NotificationDispatcher implements DisposableBean {
@@ -53,21 +54,21 @@ class NotificationDispatcher implements DisposableBean {
 
 	private final JsonMapper jsonMapper;
 
-	private final Clock clock;
+	private final DbClock dbClock;
 
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
 	private final Semaphore slots;
 
 	NotificationDispatcher(NotificationStore store, DiscordMessages messages, DiscordSender sender,
-			DeadLetterPublisher deadLetters, NotifierProperties properties, JsonMapper jsonMapper, Clock clock) {
+			DeadLetterPublisher deadLetters, NotifierProperties properties, JsonMapper jsonMapper, DbClock dbClock) {
 		this.store = store;
 		this.messages = messages;
 		this.sender = sender;
 		this.deadLetters = deadLetters;
 		this.properties = properties;
 		this.jsonMapper = jsonMapper;
-		this.clock = clock;
+		this.dbClock = dbClock;
 		this.slots = new Semaphore(Math.max(1, properties.maxConcurrentSends()));
 	}
 
@@ -85,8 +86,10 @@ class NotificationDispatcher implements DisposableBean {
 			return 0;
 		}
 		List<Pending> due;
+		LocalDateTime now;
 		try {
-			due = this.store.findDue(free);
+			now = now();
+			due = this.store.findDue(now, free);
 		}
 		catch (RuntimeException ex) {
 			log.warn("보낼 알림함을 읽지 못함 (다음 차례에 다시): {}", ex.toString());
@@ -99,7 +102,7 @@ class NotificationDispatcher implements DisposableBean {
 			}
 			boolean claimed;
 			try {
-				claimed = this.store.claim(pending.id(), now().plus(this.properties.claimTimeout()));
+				claimed = this.store.claim(pending.id(), now, now.plus(this.properties.claimTimeout()));
 			}
 			catch (RuntimeException ex) {
 				claimed = false;
@@ -181,8 +184,9 @@ class NotificationDispatcher implements DisposableBean {
 				attempt.error());
 	}
 
+	/** DB 시계의 지금 */
 	private LocalDateTime now() {
-		return LocalDateTime.now(this.clock);
+		return this.dbClock.now();
 	}
 
 	@Override

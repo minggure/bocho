@@ -1,4 +1,5 @@
-import type { DashboardMonitor, MonitorStatus } from '../api/types'
+import type { Connectivity, DashboardMonitor, MonitorStatus } from '../api/types'
+import { koreanHourMinute } from './time'
 
 /** 가동률 → "99.95%". 감시한 시간이 없으면(null) "데이터 없음" */
 export function uptimeText(percent: number | null): string {
@@ -41,4 +42,14 @@ export function sortForDashboard(monitors: DashboardMonitor[]): DashboardMonitor
     const byStatus = ORDER[displayStatus(a.status, a.paused)] - ORDER[displayStatus(b.status, b.paused)]
     return byStatus !== 0 ? byStatus : a.name.localeCompare(b.name, 'ko')
   })
+}
+
+/**
+ * 대시보드 맨 위 끊김 띠 문구. LOST일 때만 문구, 그 밖(OK·DISABLED·값 없음)은 null = 띠를 그리지 않는다.
+ * 시각은 한국 시각 "HH:mm부터".
+ */
+export function connectivityBanner(connectivity: Connectivity | undefined): string | null {
+  if (!connectivity || connectivity.status !== 'LOST') return null
+  const since = connectivity.since ? ` (${koreanHourMinute(connectivity.since)}부터)` : ''
+  return `⚠ Bocho 서버의 네트워크 연결이 끊긴 것 같습니다${since}. 이 동안은 장애 판정·알림을 보류합니다.`
 }

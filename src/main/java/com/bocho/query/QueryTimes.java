@@ -22,6 +22,10 @@ class QueryTimes {
 		return LocalDateTime.now(this.clock);
 	}
 
+	java.time.ZoneId zone() {
+		return this.clock.getZone();
+	}
+
 	OffsetDateTime toOffset(LocalDateTime time) {
 		return (time != null) ? time.atZone(this.clock.getZone()).toOffsetDateTime() : null;
 	}

@@ -68,9 +68,10 @@ class NotificationStore {
 	/**
 	 * 지금 보낼 차례인 알림: 모니터마다 <b>가장 오래된 PENDING 한 건</b>(맨 앞)만, 그중 다음 시도 시각이 지났고 아무도 맡지 않은 것.
 	 * 맨 앞이 재시도 대기 중이면 그 모니터의 다음 알림은 고르지 않는다 → 장애 → 복구 순서 유지.
+	 * @param dbNow DB 시계의 지금({@link com.bocho.common.time.DbClock}) — 앱마다 시계가 달라도 같은 기준으로 비교
 	 */
-	List<Pending> findDue(int limit) {
-		LocalDateTime now = now();
+	List<Pending> findDue(LocalDateTime dbNow, int limit) {
+		LocalDateTime now = dbNow;
 		return this.jdbc.query("""
 				SELECT n.id, n.event_id, n.monitor_id, n.incident_id, n.kind, n.attempts, n.payload, n.created_at
 				FROM notification n
@@ -88,9 +89,12 @@ class NotificationStore {
 	/**
 	 * 이 알림을 until까지 맡는다. 아직 PENDING이고, 보낼 시각이 됐고, 아무도 맡지 않았을 때만 성공 — 앱 2대가 같은 알림을 고르더라도
 	 * MySQL이 같은 행 UPDATE를 차례로 실행하므로 한 대만 1행을 바꾸고, 다른 쪽은 0행 → 보내지 않는다.
+	 * <p>
+	 * 지금({@code dbNow})과 기한({@code until})은 <b>DB 시계</b> 기준이다. 앱 시계로 비교하면 시계가 20초 앞선 앱이
+	 * 남이 맡은 알림(기한 30초)을 "기한 지남"으로 보고 다시 맡아 두 번 보낼 수 있다.
 	 */
-	boolean claim(long id, LocalDateTime until) {
-		LocalDateTime now = now();
+	boolean claim(long id, LocalDateTime dbNow, LocalDateTime until) {
+		LocalDateTime now = dbNow;
 		return this.jdbc.update("""
 				UPDATE notification SET claimed_until = ?
 				WHERE id = ? AND status = 'PENDING' AND next_attempt_at <= ?
@@ -112,7 +116,7 @@ class NotificationStore {
 				WHERE id = ?""", status.name(), attempts, cut(error), id);
 	}
 
-	/** 다시 보낼 시각을 정하고 맡은 것을 놓는다 */
+	/** 다시 보낼 시각(DB 시계 기준)을 정하고 맡은 것을 놓는다 */
 	void markRetry(long id, int attempts, String error, LocalDateTime nextAttemptAt) {
 		this.jdbc.update("""
 				UPDATE notification SET attempts = ?, last_error = ?, next_attempt_at = ?, claimed_until = NULL

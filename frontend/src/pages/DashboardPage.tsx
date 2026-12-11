@@ -4,7 +4,7 @@ import type { DashboardSummary } from '../api/types'
 import { ErrorPanel, RelativeTime, StatusBadge } from '../components/common'
 import { useNow } from '../hooks/useNow'
 import { usePolling } from '../hooks/usePolling'
-import { displayStatus, responseTimeText, sortForDashboard, uptimeLevel, uptimeText } from '../lib/format'
+import { connectivityBanner, displayStatus, responseTimeText, sortForDashboard, uptimeLevel, uptimeText } from '../lib/format'
 import { elapsedText, relativeTime } from '../lib/time'
 
 /** 대시보드 자동 새로고침 주기 (사용자 결정 2026-12-10: 10초) */
@@ -21,8 +21,18 @@ export default function DashboardPage() {
   }
 
   const monitors = sortForDashboard(data.monitors)
+  const banner = connectivityBanner(data.connectivity)
   return (
     <>
+      {banner && (
+        <div className="connectivity-banner" role="alert">
+          <strong>{banner}</strong>
+          <span>
+            기준 대상({data.connectivity.referenceTargets.join(', ')})이 모두 응답하지 않습니다. 이 PC의 랜선·와이파이·공유기를
+            확인하세요. 연결이 돌아오면 이 띠는 저절로 사라집니다.
+          </span>
+        </div>
+      )}
       <div className="page-header">
         <h1>대시보드</h1>
         <div className="refresh">

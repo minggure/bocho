@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardMonitor } from '../api/types'
-import { displayStatus, responseTimeText, sortForDashboard, uptimeLevel, uptimeText } from './format'
+import { connectivityBanner, displayStatus, responseTimeText, sortForDashboard, uptimeLevel, uptimeText } from './format'
 
 describe('가동률 표시', () => {
   it('소수 둘째 자리 %, null은 데이터 없음', () => {
@@ -37,5 +37,23 @@ describe('대시보드 정렬', () => {
   it('정지가 상태보다 앞선다', () => {
     expect(displayStatus('DOWN', true)).toBe('PAUSED')
     expect(displayStatus('DOWN', false)).toBe('DOWN')
+  })
+})
+
+describe('끊김 띠', () => {
+  const targets = ['1.1.1.1:443', '8.8.8.8:443']
+
+  it('LOST면 한국 시각 HH:mm부터 문구', () => {
+    expect(connectivityBanner({ status: 'LOST', since: '2026-12-11T09:12:30+09:00', referenceTargets: targets })).toBe(
+      '⚠ Bocho 서버의 네트워크 연결이 끊긴 것 같습니다 (09:12부터). 이 동안은 장애 판정·알림을 보류합니다.',
+    )
+    // 서버가 UTC로 보내도 한국 시각으로
+    expect(connectivityBanner({ status: 'LOST', since: '2026-12-11T00:12:30Z', referenceTargets: targets })).toContain('(09:12부터)')
+  })
+
+  it('OK·DISABLED·값 없음이면 띠 없음', () => {
+    expect(connectivityBanner({ status: 'OK', since: '2026-12-11T09:12:30+09:00', referenceTargets: targets })).toBeNull()
+    expect(connectivityBanner({ status: 'DISABLED', since: null, referenceTargets: [] })).toBeNull()
+    expect(connectivityBanner(undefined)).toBeNull()
   })
 })

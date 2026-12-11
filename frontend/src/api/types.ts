@@ -85,10 +85,22 @@ export interface DashboardMonitor {
   ongoingIncidentStartedAt: string | null
 }
 
+/** Bocho 서버 쪽 네트워크 상태(끊김 감지). LOST면 이 동안 실패를 장애로 세지 않고 알림을 보류한다 */
+export type ConnectivityStatus = 'OK' | 'LOST' | 'DISABLED'
+
+export interface Connectivity {
+  status: ConnectivityStatus
+  /** 이 상태가 된 시각 (LOST면 끊김 시작). DISABLED면 null */
+  since: string | null
+  /** 기준 대상 (TCP host:port, PING host) */
+  referenceTargets: string[]
+}
+
 export interface Dashboard {
   generatedAt: string
   summary: DashboardSummary
   monitors: DashboardMonitor[]
+  connectivity: Connectivity
 }
 
 /** 가동률 — query/dto/UptimeResponse.java */

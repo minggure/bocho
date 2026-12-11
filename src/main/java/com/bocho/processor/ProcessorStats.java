@@ -30,6 +30,8 @@ class ProcessorStats {
 
 	private final LongAdder malformed = new LongAdder();
 
+	private final LongAdder connectivityHeld = new LongAdder();
+
 	private final LongAdder statusChanges = new LongAdder();
 
 	private final LongAdder published = new LongAdder();
@@ -58,6 +60,10 @@ class ProcessorStats {
 		this.pingUnavailable.increment();
 	}
 
+	void recordConnectivityHeld() {
+		this.connectivityHeld.increment();
+	}
+
 	void recordMalformed() {
 		this.malformed.increment();
 	}
@@ -79,6 +85,7 @@ class ProcessorStats {
 		long dup = this.duplicate.sumThenReset();
 		long st = this.stale.sumThenReset();
 		long ping = this.pingUnavailable.sumThenReset();
+		long held = this.connectivityHeld.sumThenReset();
 		long bad = this.malformed.sumThenReset();
 		long changes = this.statusChanges.sumThenReset();
 		long pub = this.published.sumThenReset();
@@ -92,8 +99,8 @@ class ProcessorStats {
 		catch (RuntimeException ex) {
 			pending = -1;
 		}
-		log.info("결과처리 집계: 결과 {}건 (저장 {}, 중복 {}, 삭제·정지 모니터 {}, 형식 오류 {}) | 판정 제외: 오래됨 {}, PING 불가 {} | "
-				+ "상태 변경 {} | 이벤트 발행 {} (대기 {})", r, s, dup, skip, bad, st, ping, changes, pub, pending);
+		log.info("결과처리 집계: 결과 {}건 (저장 {}, 중복 {}, 삭제·정지 모니터 {}, 형식 오류 {}) | 판정 제외: 오래됨 {}, PING 불가 {}, 내 쪽 끊김 중 실패 {} | "
+				+ "상태 변경 {} | 이벤트 발행 {} (대기 {})", r, s, dup, skip, bad, st, ping, held, changes, pub, pending);
 	}
 
 }

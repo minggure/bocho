@@ -82,3 +82,15 @@ const KOREAN_SHORT = new Intl.DateTimeFormat('ko-KR', {
 export function koreanShort(value: string): string {
   return KOREAN_SHORT.format(parseServerTime(value))
 }
+
+const KOREAN_HOUR_MINUTE = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+})
+
+/** 한국 시각 "14:05" (끊김 띠의 "몇 시부터") */
+export function koreanHourMinute(value: string): string {
+  return KOREAN_HOUR_MINUTE.format(parseServerTime(value))
+}

@@ -103,6 +103,9 @@ code { background: #f3f4f6; padding: 0.1rem 0.35rem; border-radius: 4px; }
 .pagination { display: flex; gap: 0.6rem; align-items: center; justify-content: center; margin-top: 0.8rem; }
 .checkbox { display: flex; gap: 0.35rem; align-items: center; font-size: 0.9rem; cursor: pointer; }
 
+/* 내 쪽 끊김(LOST) 띠: 대시보드 맨 위, 눈에 띄는 주황 */
+.connectivity-banner { display: flex; flex-direction: column; gap: 0.25rem; border: 2px solid #f59e0b; background: #fffbeb; color: #92400e; border-radius: 10px; padding: 0.8rem 1.1rem; margin-bottom: 1rem; }
+.connectivity-banner span { font-size: 0.88rem; }
 .error-panel { border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; border-radius: 10px; padding: 1rem 1.2rem; margin-bottom: 1rem; }
 .error-panel p { margin: 0.3rem 0 0.6rem; }
 

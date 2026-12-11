@@ -1,9 +1,11 @@
 package com.bocho.query;
 
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import com.bocho.connectivity.ConnectivityChangedEvent;
 import com.bocho.monitor.MonitorChangedEvent;
 
 /**
@@ -23,6 +25,12 @@ class DashboardCacheInvalidator {
 
 	@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
 	void on(MonitorChangedEvent event) {
+		this.cache.evict();
+	}
+
+	/** 끊김 감지 상태(OK ↔ LOST)가 바뀌면 대시보드 맨 위 띠가 바로 바뀌도록 */
+	@EventListener
+	void on(ConnectivityChangedEvent event) {
 		this.cache.evict();
 	}
 

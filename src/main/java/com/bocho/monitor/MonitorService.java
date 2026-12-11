@@ -53,6 +53,7 @@ public class MonitorService {
 
 	/**
 	 * 전체 수정. Webhook은 예외: 보내지 않으면(null) 기존 값 유지, 빈 문자열이면 삭제.
+	 * Webhook이 새로 생기거나 다른 주소로 바뀌면 {@link MonitorWebhookAddedEvent} → 장애 중이면 "장애 진행 중" 알림 1건.
 	 * 활성 모니터의 주기가 바뀌면 "지금 + 새 주기"로 스케줄을 다시 잡고, 그 외 수정은 스케줄을 유지한다.
 	 */
 	@Transactional
@@ -65,7 +66,12 @@ public class MonitorService {
 				request.timeoutSecondsOrDefault(), request.expectedStatusMinOrDefault(),
 				request.expectedStatusMaxOrDefault());
 		if (request.discordWebhookUrl() != null) {
-			monitor.changeDiscordWebhookUrl(blankToNull(request.discordWebhookUrl()));
+			String previousWebhook = monitor.getDiscordWebhookUrl();
+			String newWebhook = blankToNull(request.discordWebhookUrl());
+			monitor.changeDiscordWebhookUrl(newWebhook);
+			if (newWebhook != null && !newWebhook.equals(previousWebhook)) {
+				this.eventPublisher.publishEvent(new MonitorWebhookAddedEvent(id));
+			}
 		}
 		if (monitor.isEnabled() && monitor.getIntervalSeconds() != previousInterval) {
 			this.eventPublisher.publishEvent(MonitorScheduleEvent.reschedule(monitor));

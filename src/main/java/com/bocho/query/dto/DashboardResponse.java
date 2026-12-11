@@ -16,7 +16,18 @@ public record DashboardResponse(
 		@Schema(description = "이 응답을 계산한 시각. 캐시에서 온 응답이면 몇 초 전일 수 있다",
 				example = "2026-12-10T14:03:21.512+09:00") OffsetDateTime generatedAt,
 		Summary summary,
-		@Schema(description = "모니터 목록 (id 순)") List<MonitorSummary> monitors) {
+		@Schema(description = "모니터 목록 (id 순)") List<MonitorSummary> monitors,
+		Connectivity connectivity) {
+
+	@Schema(description = """
+			Bocho 서버 쪽 네트워크 상태(끊김 감지). OK = 정상, LOST = 기준 대상이 모두 연속 실패 → 이 동안 실패는 장애로 세지 않고 알림 보류,
+			DISABLED = 기준 대상이 없어 감지하지 않음""")
+	public record Connectivity(
+			@Schema(description = "OK / LOST / DISABLED", example = "OK") String status,
+			@Schema(description = "이 상태가 된 시각 (LOST면 끊김이 시작된 시각). DISABLED면 null",
+					example = "2026-12-11T09:12:30+09:00") OffsetDateTime since,
+			@Schema(description = "기준 대상 (TCP host:port, PING host)", example = "[\"1.1.1.1:443\", \"8.8.8.8:443\"]") List<String> referenceTargets) {
+	}
 
 	@Schema(description = "전체 요약. up + down + unknown + paused = total (정지한 모니터는 상태와 상관없이 paused로만 센다)")
 	public record Summary(
