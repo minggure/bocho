@@ -76,6 +76,8 @@ Start-Process http://localhost:8080
 | 타임아웃 | 5초 (기본) |
 | 디스코드 Webhook | 알림 받을 채널의 웹후크 주소 ([만드는 법](../README.md#내-디스코드에-알림-받기)) |
 
+> **웹 서버는 TCP가 아니라 HTTP 방식으로 등록하세요.** Docker Desktop(Windows) 안에서는 바깥 주소의 **80·443 포트로 TCP 접속하면 상대가 없어도 성공**합니다(실측). 그래서 TCP 방식으로 `서버:443`을 등록하면 서버가 죽어도 UP으로 보입니다. HTTP 방식은 실제 응답을 받아야 성공이라 이 문제가 없습니다. 다른 포트(예: DB `:5432`)의 TCP 감시는 정상입니다.
+
 등록한 뒤 모니터 상세 화면의 **테스트 알림** 버튼을 눌러 디스코드 채널에 카드가 오는지 확인합니다.
 
 - 3번 연속 실패하면 🔴 장애 알림, 다시 성공하면 🟢 복구 알림(장애 시간 포함)이 옵니다.
@@ -96,9 +98,17 @@ docker compose -f $c start                    # 다시 시작
 git pull
 docker compose -f $c up -d --build
 
-# 백업: 모니터·이력 전체를 파일 하나로 (비밀번호는 .env의 MYSQL_ROOT_PASSWORD)
-docker exec bocho-server-mysql sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --single-transaction "$MYSQL_DATABASE"' > "bocho-backup-$(Get-Date -Format yyyyMMdd).sql"
+# 백업: 모니터·이력 전체를 파일 하나로 (컨테이너 안에서 만든 뒤 꺼내 온다)
+docker exec bocho-server-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction "$MYSQL_DATABASE" > /tmp/backup.sql'
+docker cp bocho-server-mysql:/tmp/backup.sql "bocho-backup-$(Get-Date -Format yyyyMMdd).sql"
+
+# 되돌리기(백업 파일 → DB, 지금 데이터는 덮어씀): 파일 이름은 실제 백업 파일로
+docker cp .\bocho-backup-20261215.sql bocho-server-mysql:/tmp/restore.sql
+docker exec bocho-server-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE" < /tmp/restore.sql'
+docker compose -f $c restart app
 ```
+
+- 백업을 `docker exec … > 파일`로 바로 받지 않는 이유: Windows PowerShell 5.1의 `>`는 파일을 UTF-16으로 저장해 MySQL이 다시 읽지 못한다.
 
 - 데이터는 Docker 볼륨(`bocho-server_mysql-data` 등)에 있어서 컨테이너를 다시 만들거나 PC를 재부팅해도 남습니다.
 - **`docker compose ... down -v`는 쓰지 마세요.** `-v`는 볼륨(모니터·이력)까지 지웁니다.

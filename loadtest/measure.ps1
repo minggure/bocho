@@ -18,10 +18,10 @@ $out = Join-Path $PSScriptRoot ("results\" + (Get-Date -Format "yyyyMMdd-HHmmss"
 New-Item -ItemType Directory -Force $out | Out-Null
 $app = "$Project-app"; $kafka = "$Project-kafka"; $mysql = "$Project-mysql"
 
-"예열 $WarmupSeconds초 (등록 직후의 첫 바퀴는 재지 않음)"
+"예열 ${WarmupSeconds}초 (등록 직후의 첫 바퀴는 재지 않음)"
 Start-Sleep -Seconds $WarmupSeconds
 $from = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
-"측정 시작 $from, $Minutes분"
+"측정 시작 $from, ${Minutes}분"
 "time,container,cpu,mem" | Set-Content "$out\stats.csv"
 "time,group,lag" | Set-Content "$out\lag.csv"
 $end = (Get-Date).AddMinutes($Minutes)
