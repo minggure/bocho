@@ -30,7 +30,7 @@ Windows PC 한 대에서 Bocho 전체(화면 + API + MySQL·Redis·Kafka)를 **�
 PC가 잠들면 감시도 멈춥니다. 전원이 연결된 상태에서 절전·최대 절전에 들어가지 않게 합니다.
 
 - 화면: **설정 → 시스템 → 전원(및 배터리) → 화면 및 절전** → "전원 연결 시 다음 시간 후 절전 모드로 전환"을 **안 함**.
-- 또는 PowerShell(관리자 권한 아님도 됨):
+- 또는 PowerShell(관리자 권한 없이도 됨):
   ```powershell
   powercfg /change standby-timeout-ac 0     # 절전 안 함
   powercfg /change hibernate-timeout-ac 0   # 최대 절전 안 함
@@ -82,6 +82,9 @@ Start-Process http://localhost:8080
 
 - 3번 연속 실패하면 🔴 장애 알림, 다시 성공하면 🟢 복구 알림(장애 시간 포함)이 옵니다.
 - 화면 맨 위에 **주황 띠**("Bocho 서버의 네트워크 연결이 끊긴 것 같습니다")가 보이면 감시 대상이 아니라 **이 PC의 인터넷**이 끊긴 것입니다. 그동안은 장애 판정·알림을 멈추고, 연결이 돌아오면 띠가 저절로 사라집니다. 랜선·와이파이·공유기를 확인하세요.
+- **설치 직후부터 인터넷은 되는데 주황 띠가 계속 떠 있으면** 회사망이 ping(ICMP)을 막는 것일 수 있습니다. 실사용 compose는 끊김 확인에 `1.1.1.1`·`8.8.8.8`로 ping을 보내는데, 이게 막히면 늘 "끊김"으로 보여 **장애 판정·알림이 계속 보류**됩니다.
+  - 확인: `docker exec bocho-server-app ping -c 2 -W 2 1.1.1.1` → `0% packet loss`가 아니라 `100% packet loss`면 ping이 막힌 것
+  - 조정: `.env`에 `BOCHO_REFERENCE_TARGETS=1.1.1.1:53,8.8.8.8:53`처럼 **80·443이 아닌** TCP 포트로 바꾸거나(80·443은 Docker Desktop이 가짜로 받아 줘서 끊김을 못 잡음), `BOCHO_REFERENCE_TARGETS=`(빈 값)로 끊김 감지를 끈 뒤 `docker compose -f docker-compose.server.yml up -d`. 53번 포트가 회사망에서 열리는지는 위와 같이 `docker exec bocho-server-app nc -z -w 3 1.1.1.1 53; echo $LASTEXITCODE`(0이면 열림)로 먼저 확인합니다(dev는 바깥 접속을 하지 않아 이 값은 확인 안 함)
 
 ## 5. 평소 관리
 
@@ -137,3 +140,4 @@ Bocho에는 **로그인 기능이 없습니다.** 화면이 열리면 누구나 
 | 재부팅 뒤 안 뜸 | Docker Desktop이 켜졌는지(작업 표시줄 고래 아이콘), 1번의 "로그인 시 시작"이 켜졌는지 |
 | PING 모니터가 "ping 권한 없음" | `docker-compose.server.yml`의 `sysctls` 줄을 지우지 않았는지 |
 | 모든 모니터가 실패 + 주황 띠 | 이 PC의 인터넷 문제 (위 4번) |
+| 인터넷은 되는데 주황 띠가 계속 | 회사망이 ping을 막음 → 위 4번의 확인·조정 |
