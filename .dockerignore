@@ -1,0 +1,16 @@
+# 이미지 빌드에 보내지 않는 것 (빌드가 빨라지고, 비밀번호 파일이 이미지에 들어가지 않는다)
+.env
+.git
+.gradle
+build
+bin
+out
+.idea
+.vscode
+frontend/node_modules
+frontend/dist
+analysis
+docs
+loadtest
+학습노트
+*.md

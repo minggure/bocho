@@ -1,0 +1,34 @@
+# 부하 테스트·설치 시험용 덧씌우기 파일. 실사용 compose 위에 겹쳐서 쓴다 (loadtest/README.md)
+#   docker compose -p bocho-loadtest -f docker-compose.server.yml -f loadtest/docker-compose.loadtest.yml up -d --build
+# - 프로젝트 이름(bocho-loadtest)·컨테이너 이름·볼륨이 실사용과 따로 → 실사용 데이터와 섞이지 않고, 끝나면 down -v로 통째로 지운다
+# - 가짜 대상(target)은 같은 Docker 망 안의 사설 주소라 이 시험에서만 내부 주소 감시를 허용한다
+# - 알림은 진짜 디스코드가 아니라 가짜 디스코드(target:8090)로, 끊김 감지 기준도 target:8000으로 → 바깥 주소에 나가지 않는다
+
+services:
+  app:
+    container_name: bocho-loadtest-app
+    ports: !override
+      - "127.0.0.1:${BOCHO_PORT:-18080}:8080"
+    environment:
+      BOCHO_ALLOW_PRIVATE_TARGETS: "true"
+      BOCHO_NOTIFIER_DISCORDBASEURL: http://target:8090
+      # 끊김 감지 기준도 가짜 대상으로 → 시험 중 바깥(1.1.1.1 등)에 나가지 않고, target을 멈추면 끊김 띠를 볼 수 있다
+      BOCHO_REFERENCE_TARGETS: target:8000
+    depends_on:
+      target:
+        condition: service_started
+
+  mysql:
+    container_name: bocho-loadtest-mysql
+  redis:
+    container_name: bocho-loadtest-redis
+  kafka:
+    container_name: bocho-loadtest-kafka
+
+  target:
+    image: python:3.13-alpine
+    container_name: bocho-loadtest-target
+    command: ["python", "-u", "/loadtest/target.py"]
+    volumes:
+      - ./loadtest/target.py:/loadtest/target.py:ro
+    restart: "no"

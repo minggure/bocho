@@ -61,6 +61,8 @@ class CheckDispatcherTests {
 		assertThat(this.events.indexOf("start:B1")).isLessThan(this.events.indexOf("end:A1"));
 		Thread.sleep(100);
 		assertThat(stats.inFlight().get()).isZero();
+		// 셋 다 맡긴 직후에는 동시에 3개가 진행 중이었다 (부하 테스트의 "최대 동시" 값)
+		assertThat(stats.peakInFlight()).isEqualTo(3);
 	}
 
 	@Test

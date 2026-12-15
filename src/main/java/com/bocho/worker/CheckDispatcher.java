@@ -57,7 +57,7 @@ class CheckDispatcher implements DisposableBean {
 	 */
 	void submit(CheckRequestMessage request) throws InterruptedException {
 		this.permits.acquire();
-		this.stats.inFlight().incrementAndGet();
+		this.stats.startCheck();
 		Long monitorId = request.monitorId();
 		CompletableFuture<Void> task = this.tails.compute(monitorId, (id, previous) -> {
 			CompletableFuture<Void> after = (previous == null) ? CompletableFuture.completedFuture(null)

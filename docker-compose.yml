@@ -1,7 +1,11 @@
 name: bocho
 
-# 로컬 개발용 인프라: MySQL, Redis, Kafka(KRaft), Kafka UI
-# 실행: cp .env.example .env && docker compose up -d
+# 로컬 개발용 인프라: MySQL, Redis, Kafka(KRaft) — 앱은 bootRun, 화면은 npm run dev로 따로 띄운다
+# 실행: Copy-Item .env.example .env; docker compose up -d
+# Kafka UI까지: docker compose --profile tools up -d   (http://localhost:8089)
+# 회사 PC 24시간 실사용(앱까지 컨테이너로)은 docker-compose.server.yml (docs/install-windows.md)
+#
+# 포트는 모두 127.0.0.1(이 PC 자신)에만 연다. 비밀번호·로그인이 약한 개발용 서비스를 같은 망의 다른 PC에 보이지 않게
 
 services:
   mysql:
@@ -17,7 +21,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
     ports:
-      - "3307:3306" # 호스트 3306은 로컬 MySQL이 사용 중
+      - "127.0.0.1:3307:3306" # 호스트 3306은 로컬 MySQL이 사용 중
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -32,7 +36,7 @@ services:
     container_name: bocho-redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis-data:/data
     healthcheck:
@@ -45,7 +49,7 @@ services:
     image: apache/kafka:4.4.0
     container_name: bocho-kafka
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -74,8 +78,10 @@ services:
   kafka-ui:
     image: kafbat/kafka-ui:v1.5.1
     container_name: bocho-kafka-ui
+    # 개발 도구라 기본으로는 뜨지 않는다: docker compose --profile tools up -d
+    profiles: ["tools"]
     ports:
-      - "8089:8080"
+      - "127.0.0.1:8089:8080"
     environment:
       KAFKA_CLUSTERS_0_NAME: bocho
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092

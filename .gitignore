@@ -38,3 +38,6 @@ out/
 
 ### Docker 환경변수 (비밀번호 포함, 커밋 금지) ###
 .env
+
+### 부하 테스트 결과 원본 (요약은 docs/load-test.md)
+loadtest/results/

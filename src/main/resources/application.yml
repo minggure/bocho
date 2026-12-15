@@ -32,6 +32,11 @@ spring:
       # 새로 연결할 때 기다리는 최대 시간. 같은 PC·같은 망의 Redis라 정상이면 수 ms 안에 붙는다
       connect-timeout: 2s
 
+  web:
+    resources:
+      # 스프링 기본 정적 파일 처리 끔 → 화면 파일과 SPA 주소 되돌리기는 SpaWebConfig 하나가 맡는다
+      add-mappings: false
+
   task:
     scheduling:
       # @Scheduled 작업(스케줄러·아웃박스 중계·알림 발송기·끊김 감지·기록 삭제·집계 로그)이 함께 쓰는 스레드 수 (기본 1).

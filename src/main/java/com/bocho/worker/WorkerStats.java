@@ -33,6 +33,9 @@ class WorkerStats {
 
 	private final AtomicInteger inFlight = new AtomicInteger();
 
+	/** 지난 집계 뒤 가장 많았던 동시 진행 수 (부하 테스트에서 "동시에 몇 개까지 돌았나"를 보려고) */
+	private final AtomicInteger peakInFlight = new AtomicInteger();
+
 	void recordResult(CheckResultMessage result) {
 		(result.success() ? this.up : this.down).increment();
 		this.totalMs.add(result.responseTimeMs());
@@ -54,6 +57,16 @@ class WorkerStats {
 		return this.inFlight;
 	}
 
+	/** 확인 하나를 시작할 때: 진행 중 수를 1 올리고 최댓값을 갱신 */
+	void startCheck() {
+		int now = this.inFlight.incrementAndGet();
+		this.peakInFlight.accumulateAndGet(now, Math::max);
+	}
+
+	int peakInFlight() {
+		return this.peakInFlight.get();
+	}
+
 	@Scheduled(fixedRateString = "${bocho.worker.stats-interval-ms:10000}",
 			initialDelayString = "${bocho.worker.stats-interval-ms:10000}")
 	void logSummary() {
@@ -64,12 +77,13 @@ class WorkerStats {
 		long malformeds = this.malformed.sumThenReset();
 		long publishFails = this.publishFailed.sumThenReset();
 		int running = this.inFlight.get();
+		int peak = this.peakInFlight.getAndSet(running);
 		long checks = ups + downs;
 		if (checks == 0 && stales == 0 && malformeds == 0 && publishFails == 0 && running == 0) {
 			return;
 		}
-		log.info("워커 집계: 확인 {}건 (UP {}, DOWN {}), 평균 {}ms | 건너뜀: 오래된 지시서 {}, 형식 오류 {} | 결과 발행 실패 {} | 진행 중 {}",
-				checks, ups, downs, (checks == 0) ? 0 : ms / checks, stales, malformeds, publishFails, running);
+		log.info("워커 집계: 확인 {}건 (UP {}, DOWN {}), 평균 {}ms | 건너뜀: 오래된 지시서 {}, 형식 오류 {} | 결과 발행 실패 {} | 진행 중 {} (최대 {})",
+				checks, ups, downs, (checks == 0) ? 0 : ms / checks, stales, malformeds, publishFails, running, peak);
 	}
 
 }
