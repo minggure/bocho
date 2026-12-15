@@ -36,6 +36,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.kafka.KafkaContainer;
 
@@ -123,6 +125,9 @@ class NotifierTests {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	PlatformTransactionManager transactionManager;
 
 	@Autowired
 	KafkaTemplate<String, String> kafkaTemplate;
@@ -379,11 +384,9 @@ class NotifierTests {
 	void pendingClaimedByCrashedAppIsResumedAfterClaimTimeout() throws Exception {
 		long id = createMonitor("재시작", hook(7005));
 		MonitorStatusChangedMessage down = down(id, "재시작", FailureReason.TIMEOUT, null);
-		this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN, this.jsonMapper.writeValueAsString(down));
-		long rowId = (Long) row(down.eventId()).get("id");
 		// 보내던 앱이 죽었다: 맡은 표시만 남고(30초) 결과는 기록되지 않음
 		java.time.LocalDateTime now = java.time.LocalDateTime.now(this.clock);
-		assertThat(this.store.claim(rowId, now, now.plusSeconds(30))).isTrue();
+		enqueueClaimed(down, id, now, now.plusSeconds(30));
 		Thread.sleep(1000);
 		assertThat(DISCORD.receivedFor("/7005/")).isEmpty(); // 아직 다른 앱이 맡은 중
 
@@ -443,11 +446,9 @@ class NotifierTests {
 
 		long id = createMonitor("시계 어긋남", hook(7006));
 		MonitorStatusChangedMessage down = down(id, "시계 어긋남", FailureReason.TIMEOUT, null);
-		this.store.enqueue(down.eventId(), id, 7L, NotificationStore.Kind.DOWN, this.jsonMapper.writeValueAsString(down));
-		long rowId = (Long) row(down.eventId()).get("id");
 		// 앱 A가 DB 시계 기준 30초 동안 맡음
 		java.time.LocalDateTime dbNow = realDb.now();
-		assertThat(this.store.claim(rowId, dbNow, dbNow.plusSeconds(30))).isTrue();
+		long rowId = enqueueClaimed(down, id, dbNow, dbNow.plusSeconds(30));
 
 		// 앱 B: 앱 시계가 25초 앞서 있다. 예전처럼 앱 시계로 비교했다면 "맡은 기한 지남"으로 보고 다시 맡았을 것
 		java.time.Clock fastClock = java.time.Clock.offset(java.time.Clock.system(this.clock.getZone()),
@@ -741,6 +742,25 @@ class NotifierTests {
 				&& System.nanoTime() < deadline) {
 			Thread.sleep(50);
 		}
+	}
+
+	/**
+	 * "다른 앱이 맡은 중"인 알림을 만든다. 넣기(enqueue)와 맡기(claim)를 한 트랜잭션으로 묶는다:
+	 * 커밋 전에는 0.1초마다 도는 진짜 발송기에 행이 보이지 않으므로, 발송기가 사이에 먼저 맡아 보내는 경합이 없다
+	 * (따로 부르면 그 틈에 발송기가 보내 버려 claim이 false가 될 수 있음 — 9-2 CI에서 1번 실패).
+	 * @return 알림 행 id
+	 */
+	long enqueueClaimed(MonitorStatusChangedMessage message, long monitorId, java.time.LocalDateTime dbNow,
+			java.time.LocalDateTime until) throws Exception {
+		String payload = this.jsonMapper.writeValueAsString(message);
+		Long rowId = new TransactionTemplate(this.transactionManager).execute((tx) -> {
+			assertThat(this.store.enqueue(message.eventId(), monitorId, 7L, NotificationStore.Kind.DOWN, payload))
+				.isTrue();
+			long id = (Long) row(message.eventId()).get("id");
+			assertThat(this.store.claim(id, dbNow, until)).isTrue();
+			return id;
+		});
+		return rowId;
 	}
 
 	Map<String, Object> row(String eventId) {
