@@ -1,126 +1,407 @@
-# Bocho (보초)
+<div align="center">
+  <h1>Bocho (보초)</h1>
+  <p><strong>멈추면 먼저 알려 주는 서버 보초</strong></p>
+  <p>등록한 서버를 30초~하루 간격으로 확인하고, 연속 3번 실패하면 디스코드로 장애 알림, 살아나면 복구 알림을 보내는 서버 모니터링 서비스</p>
 
 [![CI](https://github.com/minggure/bocho/actions/workflows/ci.yml/badge.svg)](https://github.com/minggure/bocho/actions/workflows/ci.yml)
 
-등록한 서버 주소를 30초~하루 간격으로 확인하다가 **연속 3번 실패하면 디스코드로 장애 알림**, 살아나면 복구 알림(장애 시간 포함)을 보내는 서버 모니터링 서비스 — Java 21 + Spring Boot 백엔드 포트폴리오. 회사 PC 한 대에서 `docker compose` 명령 한 번으로 24시간 돈다.
+</div>
 
-**숫자로 보면**
-- 모니터 **1,000개**(30초 주기, 느린·응답 없는 대상 20% 섞음)를 10분 돌려 확인 시작 지연 **p95 0.72초·최대 0.93초**, 1,000개 모두 빠짐없이 30.4초 간격으로 확인 (앱 CPU 평균 7%, 메모리 534MiB) → [부하 테스트](docs/load-test.md)
-- 테스트 **225개**(Testcontainers로 진짜 MySQL·Redis·Kafka를 띄워서) — push마다 GitHub Actions에서 실행
-- Redis가 멈췄을 때 API **60~122초 → 4초**, 회사 인터넷이 끊겼을 때 거짓 장애 알림 **0건** (아래 [트러블슈팅](#트러블슈팅))
+## 바로가기
+
+| 구분 | 링크 |
+| --- | --- |
+| 설치 안내 | [회사 PC에 24시간 띄우기 (Windows·PowerShell)](docs/install-windows.md) |
+| 부하 테스트 | [모니터 1,000개 동시 처리 결과](docs/load-test.md) |
+| API 문서 | 로컬 실행 후 `http://localhost:8080/swagger-ui/index.html` (Swagger UI) |
+| 상세 동작 | [기능별 동작](docs/how-it-works.md) · [디스코드 알림 받기](docs/discord.md) |
+| 학습노트 | [단계별로 무엇을 왜 만들었는지 (면접 질문 포함)](학습노트/README.md) |
+
+## 목차
+
+1. [프로젝트 소개](#1-프로젝트-소개)
+2. [핵심 기능](#2-핵심-기능)
+3. [기술 스택](#3-기술-스택)
+4. [아키텍처](#4-아키텍처)
+5. [ERD / 데이터 모델](#5-erd--데이터-모델)
+6. [API](#6-api)
+7. [트러블슈팅 / 기술적 의사결정](#7-트러블슈팅--기술적-의사결정)
+8. [테스트](#8-테스트)
+9. [실행 방법](#9-실행-방법)
+10. [디렉터리 구조](#10-디렉터리-구조)
+11. [화면](#11-화면)
+12. [다른 서비스와 비교](#12-다른-서비스와-비교)
+13. [회고 / 개선 계획](#13-회고--개선-계획)
+
+## 1. 프로젝트 소개
+
+Bocho는 감시할 서버 주소(HTTP·TCP·PING)를 등록해 두면 주기마다 확인하고, 장애와 복구를 디스코드로 알리는 서비스입니다. 회사 PC 한 대에서 `docker compose` 명령 한 번으로 24시간 동작합니다.
+
+### 시작 배경
+
+회사 운영 서버 20여 대를 관리하면서, 서버가 멈추면 사람이 알아채기 전에 먼저 알고 싶었습니다. 그래서 직접 만들었고, 다음 조건을 목표로 했습니다.
+
+- 일시적인 네트워크 흔들림으로 거짓 장애 알림을 보내지 않는다.
+- **감시하는 쪽(회사 PC)의 인터넷이 끊긴 것**과 대상 서버의 장애를 구분한다.
+- 느린 서버가 있어도 다른 서버의 확인 일정이 밀리지 않는다.
+- 앱이 재시작되거나 Kafka·Redis가 잠깐 멈춰도 알림이 사라지거나 두 번 가지 않는다.
+
+### 프로젝트 정보
+
+| 항목 | 내용 |
+| --- | --- |
+| 유형 | 개인 프로젝트 (설계·백엔드·화면·배포 전체) |
+| 개발 기간 | 2026.12.07 ~ 2026.12.15 (git 기록 기준) |
+| 백엔드 | Java 21, Spring Boot 4.2 — 스케줄러·워커·결과처리기·알림 발송기를 Kafka로 연결한 한 애플리케이션 |
+| 실사용 | 회사 PC에서 회사 운영 서버를 공개 주소로 감시 (로그인 없이 `127.0.0.1` 전용) |
+| 진행 방식 | 요구사항 → 구현 → 테스트 3단계 인계 문서(`analysis/handoff/`)로 단계마다 검증 |
+
+### 숫자로 보면
+
+- 모니터 **1,000개**(30초 주기, 느린·응답 없는 대상 20% 섞음)를 10분 돌려 확인 시작 지연 **p95 0.72초·최대 0.93초**, 1,000개 모두 빠짐없이 평균 30.39초 간격으로 확인 → [부하 테스트](docs/load-test.md)
+- 테스트 **225개**(Testcontainers로 진짜 MySQL·Redis·Kafka를 띄워서), push마다 GitHub Actions에서 실행
+- Redis가 멈췄을 때 API **60~122초 → 4초**, 감시하는 PC의 인터넷이 끊겼을 때 거짓 장애 알림 **0건** → [트러블슈팅](#7-트러블슈팅--기술적-의사결정)
+
+## 2. 핵심 기능
+
+| 기능 | 설명 |
+| --- | --- |
+| 모니터 등록 | HTTP(응답 코드 범위)·TCP(포트 연결)·PING 방식, 주기 30초~86,400초, 제한 시간 1~30초. 내부 주소(사설·루프백 IP)는 기본 차단(SSRF 방어) |
+| 장애·복구 판정 | **연속 3번 실패 → 장애(DOWN)**, 장애 중 **1번 성공 → 복구(UP)**. 상태가 바뀔 때만 장애 이력을 열고 닫음 |
+| 디스코드 알림 | 장애(빨강)·복구(초록, 장애 시간 포함) 카드. 실패하면 1시간 동안 재시도, 끝내 실패하면 DLQ 보관. Webhook 토큰은 로그·응답에 남지 않음(끝 4자리만 표시) |
+| 내 쪽 인터넷 끊김 감지 | 기준 대상(1.1.1.1 등)도 10초마다 확인해 모두 실패하면 **LOST**로 보고 장애 판정을 보류, 화면에 주황 띠 |
+| 늦게 넣은 Webhook | 이미 장애 중인 모니터에 Webhook을 새로 넣으면 "장애 진행 중" 알림 1건 |
+| 대시보드·이력 | 10초 자동 새로고침 대시보드, 가동률(24h·7d·30d, 정지 시간 제외), 응답 시간 그래프, 장애 이력·확인 기록 |
+
+```mermaid
+flowchart LR
+    Reg["모니터 등록"] --> Check["주기마다 확인"]
+    Check -->|"연속 3번 실패"| Down["장애 알림 🔴"]
+    Down -->|"1번 성공"| Up["복구 알림 🟢 (장애 시간)"]
+    Check -.->|"기준 대상도 모두 실패"| Lost["내 쪽 끊김: 판정 보류"]
+```
+
+## 3. 기술 스택
 
 | 구분 | 기술 |
-|---|---|
-| Backend | Java 21 (가상 스레드), Spring Boot 4.2, Gradle Kotlin DSL |
-| Data | MySQL 8.4 (Flyway), Redis 8 (일정표·락·실패 수·캐시) |
-| Messaging | Kafka 4 (KRaft) |
-| Frontend | React 19 + TypeScript (Vite, React Router, Recharts) |
-| Infra | Docker (멀티 스테이지 이미지), docker compose, GitHub Actions |
+| --- | --- |
+| 언어 | ![Java 21](https://img.shields.io/badge/Java-21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white) ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white) |
+| 프레임워크 | ![Spring Boot 4.2](https://img.shields.io/badge/Spring_Boot-4.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white) ![Spring MVC](https://img.shields.io/badge/Spring_MVC-6DB33F?style=for-the-badge&logo=spring&logoColor=white) |
+| 영속성·마이그레이션 | ![Spring Data JPA](https://img.shields.io/badge/Spring_Data_JPA-6DB33F?style=for-the-badge&logo=spring&logoColor=white) ![Spring JDBC](https://img.shields.io/badge/Spring_JDBC-6DB33F?style=for-the-badge&logo=spring&logoColor=white) ![Flyway](https://img.shields.io/badge/Flyway-CC0200?style=for-the-badge&logo=flyway&logoColor=white) |
+| 데이터베이스 | ![MySQL 8.4](https://img.shields.io/badge/MySQL-8.4-4479A1?style=for-the-badge&logo=mysql&logoColor=white) ![Redis 8.12](https://img.shields.io/badge/Redis-8.12-FF4438?style=for-the-badge&logo=redis&logoColor=white) |
+| 메시징 | ![Kafka 4.4](https://img.shields.io/badge/Apache_Kafka-4.4_(KRaft)-231F20?style=for-the-badge&logo=apachekafka&logoColor=white) |
+| HTTP 확인 | ![Apache HttpClient 5](https://img.shields.io/badge/Apache_HttpClient-5-D22128?style=for-the-badge&logo=apache&logoColor=white) |
+| 화면 | ![React 19](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black) ![Vite 8](https://img.shields.io/badge/Vite-8-646CFF?style=for-the-badge&logo=vite&logoColor=white) ![React Router 7](https://img.shields.io/badge/React_Router-7-CA4245?style=for-the-badge&logo=reactrouter&logoColor=white) ![Recharts 3](https://img.shields.io/badge/Recharts-3-22B5BF?style=for-the-badge) |
+| 빌드 | ![Gradle 9.9.3](https://img.shields.io/badge/Gradle-9.9.3_(Kotlin_DSL)-02303A?style=for-the-badge&logo=gradle&logoColor=white) ![npm](https://img.shields.io/badge/npm-CB3837?style=for-the-badge&logo=npm&logoColor=white) |
+| 테스트 | ![JUnit 5](https://img.shields.io/badge/JUnit_5-25A162?style=for-the-badge&logo=junit5&logoColor=white) ![Testcontainers](https://img.shields.io/badge/Testcontainers-2496ED?style=for-the-badge) ![Vitest 5](https://img.shields.io/badge/Vitest-5-6E9F18?style=for-the-badge&logo=vitest&logoColor=white) |
+| 실행·자동화 | ![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white) ![Docker Compose](https://img.shields.io/badge/Docker_Compose-2496ED?style=for-the-badge&logo=docker&logoColor=white) ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=for-the-badge&logo=githubactions&logoColor=white) |
+| API 문서 | ![springdoc-openapi 3.2.1](https://img.shields.io/badge/springdoc--openapi-3.2.1-85EA2D?style=for-the-badge&logo=swagger&logoColor=black) |
 
-## 화면
+- 버전 기준: `build.gradle.kts`(Spring Boot 4.2.0, springdoc 3.2.1), `gradle-wrapper.properties`(Gradle 9.9.3), `frontend/package.json`(React 19.3, TypeScript 6.0, Vite 8.4, React Router 7.18, Recharts 3.11, Vitest 5.1), compose 이미지(MySQL 8.4, Redis 8.12, Kafka 4.4.0)
+- 동시성: Java 21 **가상 스레드**(확인 1건 = 가상 스레드 1개) + `Semaphore(200)` 상한
 
-브라우저 하나로 모니터 등록·상태 확인·장애 이력을 본다(`frontend/`, 실행 방법은 아래 [화면 실행](#화면-실행)). 아래 캡처는 데모용으로 24시간 확인 기록을 넣은 로컬 환경이며, 디스코드 Webhook은 화면 어디에도 원문이 나오지 않는다(끝 4자리만).
-
-| 대시보드 — 10초마다 자동 새로고침, 장애 모니터가 맨 위 |
-|---|
-| ![대시보드](docs/screenshots/dashboard.png) |
-
-| 모니터 상세 — 가동률 24h·7d·30d, 응답 시간 그래프(빨간 막대 = 실패), 장애 이력·확인 기록 |
-|---|
-| ![모니터 상세](docs/screenshots/monitor-detail.png) |
-
-| 모니터 등록 — 방식별 입력 예시, 잘못 넣으면 서버가 알려 준 이유가 칸 아래에 |
-|---|
-| ![모니터 등록](docs/screenshots/monitor-form.png) |
-
-## 아키텍처
+## 4. 아키텍처
 
 ```mermaid
 flowchart LR
     User(["👤 사용자"]) --> FE["React 대시보드"]
     FE -->|REST API| API
 
-    subgraph APP["Bocho (Spring Boot)"]
+    subgraph APP["Bocho (Spring Boot 한 애플리케이션)"]
         API["API<br/>모니터 등록·조회"]
-        SCH["Scheduler<br/>체크 주기 관리"]
-        WK["Worker<br/>HTTP · TCP · Ping 체크"]
-        PR["Processor<br/>결과 저장 · 장애 판정"]
-        NT["Notifier<br/>알림 전송"]
+        SCH["스케줄러<br/>1초마다, Redis 락"]
+        WK["워커<br/>가상 스레드 · Semaphore(200)"]
+        PR["결과처리기<br/>실패 수 · FOR UPDATE · 아웃박스"]
+        NT["알림 발송기<br/>PENDING · 재시도 · DLQ"]
+        CN["끊김 감지<br/>10초마다 기준 대상"]
     end
 
-    subgraph KAFKA["Kafka"]
+    subgraph KAFKA["Kafka (KRaft, 파티션 3)"]
         T1[["check.request"]]
         T2[["check.result"]]
         T3[["monitor.status-changed"]]
+        T4[["….dlq"]]
     end
 
     SCH --> T1 --> WK
-    WK -->|헬스체크| TGT(("감시 대상 서버"))
+    WK -->|HTTP · TCP · PING| TGT(("감시 대상 서버"))
     WK --> T2 --> PR
-    PR -->|UP ↔ DOWN 변경 시| T3 --> NT
-    NT --> DC["Discord"]
+    PR -->|"UP ↔ DOWN 바뀔 때만<br/>(아웃박스 → 1초마다 중계)"| T3 --> NT
+    NT --> DC["Discord Webhook"]
+    NT -.->|끝내 실패| T4
 
-    API <--> DB[("MySQL<br/>모니터 · 체크 이력 · 장애 이력")]
+    API <--> DB[("MySQL<br/>모니터 · 확인 기록 · 장애 · 알림함")]
     PR --> DB
-    PR <--> RD[("Redis<br/>현재 상태 · 실패 카운트 · 락 · 캐시")]
+    NT <--> DB
+    PR <--> RD[("Redis<br/>일정표 · 락 · 실패 수 · 캐시")]
     SCH <--> RD
-    API <--> RD
+    CN --> RD
+    PR -.->|LOST면 판정 보류| CN
 ```
 
-### 흐름 요약
-1. **Scheduler**가 체크 시각이 된 모니터를 `check.request`에 발행한다 (Redis 락으로 중복 방지).
-2. **Worker** 여러 개가 나눠 받아 대상 서버를 동시에 체크하고 결과를 `check.result`에 발행한다.
-3. **Processor**가 결과를 MySQL에 저장하고, Redis의 연속 실패 횟수로 장애를 판정한다.
-4. 상태가 바뀌면 `monitor.status-changed`에 발행하고, **Notifier**가 디스코드로 알린다.
-5. **React** 대시보드는 API로 모니터를 등록하고 상태와 이력을 조회한다.
+1. **스케줄러**가 Redis 일정표(`bocho:schedule`, ZSET)에서 예정 시각이 된 모니터를 꺼내 `check.request`에 발행합니다. 앱이 여러 대여도 Redis 락으로 한 대만 돕니다.
+2. **워커**는 지시서마다 가상 스레드로 대상을 확인하고 결과를 `check.result`에 발행합니다. 확인은 워커가 하므로 응답이 5초 걸리는 대상이 있어도 스케줄러는 밀리지 않습니다.
+3. **결과처리기**는 결과를 묶음으로 저장하고, Redis의 연속 실패 수로 판정합니다. 상태가 바뀌면 모니터 행을 `FOR UPDATE`로 잠그고 장애 이력과 통보 이벤트(아웃박스)를 **한 트랜잭션**으로 저장합니다.
+4. **알림 발송기**는 통보를 DB 알림함(`notification`)에 PENDING으로 넣고, 1초마다 모니터별로 한 건씩 디스코드로 보냅니다. 재시도 상태가 DB에 있어 앱이 재시작해도 이어서 보냅니다.
 
 ### 배포 구성 (회사 PC)
 
+```mermaid
+flowchart LR
+    B["브라우저 (이 PC만)"] -->|"127.0.0.1:8080"| APPC
+
+    subgraph PC["회사 PC — Docker Desktop, restart: unless-stopped"]
+        APPC["app 컨테이너<br/>화면(정적 파일) + API + 스케줄러·워커·결과처리·알림<br/>non-root, 메모리 상한 768MiB"]
+        M[("mysql")]
+        R[("redis")]
+        K[("kafka")]
+        APPC --- M
+        APPC --- R
+        APPC --- K
+    end
+
+    APPC -->|"HTTP · TCP · PING"| T(("회사 운영 서버<br/>(공개 주소)"))
+    APPC -->|HTTPS| D["Discord"]
 ```
-브라우저(이 PC만) ─▶ 127.0.0.1:8080 ─▶ [app 컨테이너] 화면(정적 파일) + API + 스케줄러·워커·결과처리·알림
-                                         │ 컨테이너끼리만: mysql:3306 · redis:6379 · kafka:29092 (밖으로 안 열림)
-                                         └─ restart: unless-stopped, healthcheck 통과 순서대로 시작
+
+- 로그인 기능이 없으므로 앱은 `127.0.0.1`에만 열고, MySQL·Redis·Kafka는 컨테이너끼리만 통신합니다(포트 공개 없음).
+- 컨테이너 4개 모두 healthcheck 통과 순서대로 시작하고, Docker가 다시 켜지면 자동으로 올라옵니다(실측: Docker Desktop 재시작 42초 뒤 정상, 데이터 유지).
+- 화면은 멀티 스테이지 `Dockerfile`에서 빌드해 스프링이 함께 내보냅니다. `/monitors/5` 같은 화면 주소로 새로고침해도 `index.html`을 돌려줍니다(`SpaWebConfig`).
+
+### 패키지 구조
+
+```
+com.bocho
+├── monitor        # 모니터 등록·수정·삭제·정지 API, 대상 주소 검증(SSRF)
+├── schedule       # Redis 일정표(ZSET)·분산 락, 1초마다 check.request 발행
+├── worker         # check.request 소비 → HTTP·TCP·PING 확인(가상 스레드, DNS 고정) → check.result
+├── processor      # check.result 묶음 저장, 연속 실패 판정, 장애 이력, 아웃박스 중계, 30일 보관
+├── notifier       # 알림함(PENDING)·디스코드 발송·재시도·DLQ, 늦게 넣은 Webhook 알림
+├── connectivity   # 기준 대상 확인으로 내 쪽 인터넷 끊김(LOST) 감지
+├── query          # 대시보드(Redis 캐시 5초)·가동률·응답 시간 그래프·장애 이력 조회
+├── check          # Kafka 메시지(지시서·결과·상태 변경) 형식
+├── common         # 오류 응답, 시각(DB 시계), 네트워크 주소 검사, 웹 공통
+└── config         # Kafka 토픽, 스케줄 스레드, OpenAPI, SPA 되돌리기 설정
 ```
 
+## 5. ERD / 데이터 모델
 
-## 설계 근거 (왜 이렇게 만들었나)
+Flyway 마이그레이션(`src/main/resources/db/migration/V1~V5`) 기준입니다.
 
-**1. 스케줄러와 워커를 나누고 사이에 Kafka를 뒀다.** 스케줄러는 "지금 확인할 모니터"를 `check.request`에 넣기만 하고 대상에 접속하지 않는다. 확인은 워커가 한다. 그래서 응답이 5초 걸리는 대상이 있어도 다음 확인 일정이 밀리지 않는다(부하 테스트: 느린 대상·응답 없는 대상·빠른 대상의 시작 지연 p95가 모두 715ms). 워커·결과처리기·알림은 각자 컨슈머 그룹이라 따로 늘릴 수 있고, 결과처리기가 잠깐 멈춰도 결과는 Kafka에 남는다.
+```mermaid
+erDiagram
+    monitor ||--o{ check_result : "확인 기록 (30일 보관)"
+    monitor ||--o{ incident : "장애 이력 (영구)"
+    monitor ||--o{ notification : "알림함"
+    monitor ||--o{ monitor_pause : "정지 이력"
 
-**2. 락은 두 가지를 쓴다 — Redis 락과 DB `FOR UPDATE`.**
-- **Redis 락**(`SET … NX EX 30`): 앱이 여러 대일 때 **스케줄러 한 대만** 돌게 한다. 1초마다 잡는 가벼운 락이라 DB에 부담을 주지 않고, 앱이 죽으면 30초 뒤 저절로 풀린다. 내 토큰일 때만 푼다.
-- **DB `FOR UPDATE`**: **상태 변경**(UP→DOWN)은 장애 이력·통보함 행과 **같은 트랜잭션**이어야 하므로 DB 행 잠금으로 막는다. 모니터 행을 잠그고 지금 상태를 다시 읽어 이미 DOWN이면 아무것도 안 한다(같은 결과 묶음을 8곳에서 동시에 처리해도 DOWN 통보 1건).
-- 기준: "틀려도 다음 차례에 맞춰지는 조율"은 Redis, "한 번만 일어나야 하는 데이터 변경"은 DB.
+    monitor {
+        BIGINT id PK
+        VARCHAR name
+        VARCHAR type "HTTP / TCP / PING"
+        VARCHAR target
+        INT interval_seconds "30 ~ 86400"
+        INT timeout_seconds "1 ~ 30"
+        INT expected_status_min "HTTP만"
+        INT expected_status_max "HTTP만"
+        VARCHAR discord_webhook_url "응답에는 끝 4자리만"
+        BOOLEAN enabled "false = 정지"
+        VARCHAR status "UNKNOWN / UP / DOWN"
+        DATETIME last_checked_at
+        DATETIME status_changed_at
+    }
+    check_result {
+        BIGINT id PK
+        BIGINT monitor_id FK
+        VARCHAR request_id UK "같은 결과 두 번 와도 한 번 저장"
+        BOOLEAN success
+        INT status_code
+        BIGINT response_time_ms
+        VARCHAR failure_reason
+        DATETIME scheduled_at
+        DATETIME checked_at
+    }
+    incident {
+        BIGINT id PK
+        BIGINT monitor_id FK
+        DATETIME started_at
+        DATETIME ended_at
+        VARCHAR failure_reason
+        TINYINT is_open "UK (monitor_id, is_open): 열린 장애 1개"
+    }
+    notification {
+        BIGINT id PK
+        VARCHAR event_id UK "같은 통보 한 번만"
+        BIGINT monitor_id FK
+        BIGINT incident_id
+        VARCHAR kind "DOWN / RECOVERY / TEST"
+        VARCHAR status "PENDING / SENT / FAILED / SKIPPED"
+        INT attempts
+        DATETIME next_attempt_at "다음 재시도"
+        DATETIME claimed_until "발송 맡은 기한"
+    }
+    monitor_pause {
+        BIGINT id PK
+        BIGINT monitor_id FK
+        DATETIME paused_at
+        DATETIME resumed_at
+        TINYINT is_open "UK: 열린 정지 1개"
+    }
+    status_event_outbox {
+        BIGINT id PK
+        VARCHAR event_id
+        BIGINT monitor_id "FK 없음: 지워진 모니터도 통보"
+        TEXT payload
+    }
+```
 
-**3. 아웃박스.** 상태 변경과 "통보할 이벤트"를 같은 트랜잭션으로 DB 표(`status_event_outbox`)에 저장하고, 1초마다 Kafka로 보낸다. DB 저장 뒤 Kafka에 바로 보내다 Kafka가 죽어 있으면 상태는 DOWN인데 알림은 영영 안 나가는 문제(다음 실패 땐 이미 DOWN이라 다시 만들지도 않음)를 막는다. 앱 여러 대는 `FOR UPDATE SKIP LOCKED`로 나눠 가져간다.
+- **멱등성은 DB UNIQUE로**: Kafka는 "적어도 한 번" 전달이라 같은 메시지가 두 번 올 수 있습니다. `request_id`, `event_id`, `(monitor_id, is_open)`에 UNIQUE를 걸어 코드가 실수해도 DB가 두 번째를 거절합니다.
+- `is_open`은 `ended_at`이 NULL일 때만 1인 생성 칼럼이라, 끝난 장애는 여러 개여도 열린 장애는 모니터당 1개만 들어갑니다.
 
-**4. 멱등성은 DB UNIQUE로 보장한다.** Kafka는 "적어도 한 번" 전달이라 같은 메시지가 두 번 올 수 있다. 확인 결과는 `request_id`, 알림은 `event_id`, 열린 장애는 `(monitor_id, is_open)`에 UNIQUE를 걸어, 코드가 실수해도 DB가 두 번째를 거절한다.
+| Redis 키 | 자료형 | 용도 |
+| --- | --- | --- |
+| `bocho:schedule` | ZSET (member = monitorId, score = 다음 확인 시각 ms) | 스케줄러 일정표. 매초 `score ≤ 지금`만 최대 500개 꺼냄 |
+| `bocho:lock:scheduler` | STRING (`SET NX EX 30`, 값 = 토큰) | 스케줄러 한 대만 실행. 내 토큰일 때만 Lua로 해제 |
+| `bocho:lock:retention` | STRING | 확인 기록 30일 삭제 작업 한 대만 |
+| `bocho:fail:{monitorId}` | HASH (`fails`, `last`) | 연속 실패 수와 마지막으로 반영한 확인 시각. Lua 한 번으로 늦게 온 결과는 무시하고 증가·초기화 |
+| `bocho:connectivity` | STRING | 끊김 감지 마지막 판정(OK / LOST, 시각) 기록용. 판정 자체는 앱 메모리에 있어 Redis가 멈춰도 동작 |
+| `bocho:dashboard` | STRING (JSON, 5초) | 대시보드 캐시. 상태 변경·모니터 변경 커밋 직후 삭제 |
 
-**5. 연속 3번 실패 + 내 쪽 끊김 감지.** 네트워크가 한 번 흔들리는 일은 흔해서 한 번 실패로 알리면 거짓 알림이 많다 → 3번 연속(30초 주기면 약 1분)이어야 DOWN, 복구는 1번 성공. 그래도 **Bocho 쪽 인터넷**이 끊기면 모든 모니터가 3번 실패한다 → 10초마다 기준 대상(1.1.1.1 등)도 확인해 모두 2번 연속 실패면 "내 쪽 끊김"으로 보고 판정을 보류한다. 성공은 "실제로 닿았다"는 증거라 보류하지 않는다.
+## 6. API
 
-**6. 가상 스레드 + Semaphore.** 확인 하나는 대부분 네트워크를 기다리는 시간이다. 확인마다 가상 스레드 하나를 써서 기다리는 동안 OS 스레드를 붙잡지 않고, `Semaphore(200)`로 동시 확인 수에 상한을 둬 대상이 모두 느려져도 메모리·소켓이 끝없이 늘지 않게 했다. 상한이 차면 워커는 새 지시서를 받지 않고 기다린다(부하 테스트에서 몰릴 때 200에 닿았지만 시작 지연은 1초 안).
+자세한 요청·응답 형식은 Swagger UI(`/swagger-ui/index.html`)에서 확인하고 바로 실행해 볼 수 있습니다. 사용 참고(페이지 크기, 시각 형식)는 [기능별 동작](docs/how-it-works.md#api-사용-참고).
 
-**트레이드오프 — 이 규모에 Kafka는 과하다.** 실사용은 모니터 20개 정도라 `@Scheduled` + 스레드 풀 하나로도 충분하다. Kafka는 메모리를 약 580MiB 쓰고(부하 테스트 측정), 토픽·컨슈머 그룹·아웃박스처럼 알아야 할 것이 늘고, 장애 지점도 하나 더 생긴다. 그래도 고른 이유: ① 위 1번의 "일정과 확인 분리"를 프로세스 경계로 강제하고 ② 앱을 여러 대로 늘릴 때 코드 변경 없이 나눠 처리하며 ③ 메시지 유실·중복·순서(키 = monitorId)를 직접 다뤄 보는 것이 이 프로젝트의 학습 목표였기 때문이다.
+| 메서드 | 경로 | 설명 |
+| --- | --- | --- |
+| POST | `/api/monitors` | 모니터 등록 |
+| GET | `/api/monitors?page=0&size=20` | 모니터 목록 (최신 등록순) |
+| GET | `/api/monitors/{id}` | 모니터 상세 |
+| PUT | `/api/monitors/{id}` | 모니터 수정 |
+| DELETE | `/api/monitors/{id}` | 모니터 삭제 |
+| PATCH | `/api/monitors/{id}/pause` · `/resume` | 일시정지 · 재개 |
+| POST | `/api/monitors/{id}/test-notification` | 디스코드 테스트 알림 |
+| GET | `/api/dashboard` | 상태별 개수, 진행 중 장애, 못 보낸 알림 수 + 모니터별 상태·24시간 가동률 (`X-Cache: HIT/MISS`) |
+| GET | `/api/monitors/{id}/uptime` | 가동률 24h / 7d / 30d (장애 횟수·장애 시간·정지 시간) |
+| GET | `/api/monitors/{id}/checks?page=&size=&from=&to=&success=` | 확인 기록 (기간·성공/실패 필터) |
+| GET | `/api/monitors/{id}/response-times?range=24h` | 응답 시간 그래프 (구간 평균·최대, 실패 수) |
+| GET | `/api/monitors/{id}/incidents` · `/api/incidents?status=OPEN` | 모니터별 · 전체 장애 이력 |
 
-## 트러블슈팅
+- 오류 응답은 `{code, message, fieldErrors}` 형식입니다(예: 404 `MONITOR_NOT_FOUND`, 400 `INVALID_INPUT`, 502 `DISCORD_FAILED`).
+- Webhook 주소는 어떤 응답에도 원문이 나오지 않습니다(`hasDiscordWebhook`, 끝 4자리만 보이는 `discordWebhookMasked`).
 
-| 문제 | 원인 | 해결 | 결과 |
-|---|---|---|---|
-| **Redis가 멈추면 정지·재개·삭제 API가 60~122초** 걸리고 확인·알림도 멈춤 | Redis 명령 제한 시간이 기본 60초. 커밋 뒤 Redis 정리가 60초씩 기다림, 스케줄 작업 스레드도 1개라 함께 막힘 | 제한 시간 2초, 스케줄 스레드 4개, 실패 로그는 1분에 한 줄 | Redis를 멈춘 채 API **4.0~4.4초**, health 2.1초(503), 알림 발송·중계는 계속 동작 |
-| **Bocho 쪽 인터넷이 끊기면 모든 모니터에 거짓 장애 알림** | "대상이 죽었다"와 "내가 못 나간다"를 구분하지 못함 | 기준 대상(1.1.1.1 등)을 10초마다 확인, 모두 2번 연속 실패면 LOST → 실패를 세지 않고 화면에 주황 띠 | 끊고 **17.8초** 뒤 LOST, 그동안 실패 5번 저장·장애 0·알림 0. 복구 2.1초 뒤 OK |
-| **장애 중에 디스코드 주소를 넣으면 알림이 영영 안 옴** | 알림은 "상태가 바뀔 때"만 만든다 → 이미 DOWN이면 다시 바뀌지 않음 | 주소를 새로 넣거나 바꾸는 트랜잭션 안에서 "장애 진행 중" 알림 1건 추가(이미 대기 중이면 생략) | 8초 안에 1건, 같은 주소 다시 저장·동시 PUT 2개 → 추가 0건 |
-| **컨테이너 안에서 끊김 감지가 절대 LOST가 안 됨**(Docker Desktop) | Docker Desktop(Windows)은 컨테이너가 바깥 주소의 **80·443 포트**로 TCP 접속하면 상대가 없어도 1~2ms 만에 접속을 받아 준다(실측: 없는 주소 `203.0.113.10:80` OPEN, `:9999`는 실패, Windows에서 직접은 실패) → 기준 대상 `1.1.1.1:443`이 늘 성공 | 실사용 compose의 기준 대상을 PING(`1.1.1.1,8.8.8.8`)으로. ICMP는 없는 주소에 정직하게 실패. TCP 모니터는 80·443 대신 HTTP 방식 권장(설치 안내) | 기준 대상 PING으로 OK 판정, 없는 주소 PING은 실패 확인 |
-| **Kafka 중계가 막히면 확인 주기 30초가 34초로** 밀림 | 모든 `@Scheduled` 작업이 스레드 1개를 나눠 씀 → 중계가 Kafka를 5초 기다리는 동안 스케줄러도 대기 | 스케줄 스레드 4개 | 같은 상황에서 간격 **30.21~30.36초** |
+## 7. 트러블슈팅 / 기술적 의사결정
 
-## 다른 서비스와 비교
+### 7.1 Redis가 멈추면 API가 60~122초 걸림
 
-CloudWatch Synthetics, UptimeRobot 같은 서비스는 **인터넷 바깥에서** 들어와 확인한다. 공개 웹사이트에는 충분하지만 ① 사내망 안 서버나 "우리 사무실에서 실제로 보이는가"는 확인할 수 없고 ② 확인 주기·모니터 수·알림 방식이 요금제에 묶인다. Bocho는 **감시하고 싶은 쪽(회사 PC)에서** 확인하고, 그 PC의 인터넷이 끊긴 것과 대상의 장애를 구분한다. 다만 PC가 꺼지면 감시도 멈춘다는 점은 외부 서비스보다 약하다([설치 안내의 한계](docs/install-windows.md#7-한계-꼭-알아-두기)). 이미 있는 서비스를 대신하려는 것보다, 일정·분산 처리·멱등성·장애 판정을 직접 설계해 보는 것이 목적이다.
+**문제** — 시험으로 Redis를 멈추자 정지·재개·삭제 API가 **60~122초** 걸리고, 확인·알림도 함께 멈췄습니다.
 
-## 실행
+**원인** — Redis 명령 제한 시간이 기본 60초였습니다. DB 커밋 뒤 Redis 일정표를 정리하는 단계가 60초씩 기다렸고, 모든 `@Scheduled` 작업이 스레드 1개를 나눠 써서 함께 막혔습니다.
+
+**해결** — Redis 명령 제한 시간 2초, 스케줄 스레드 4개, 실패 로그는 1분에 한 줄로 줄였습니다.
+
+**결과** — Redis를 멈춘 채 API **4.0~4.4초**, health 2.1초(503). 알림 발송·아웃박스 중계는 계속 동작했습니다.
+
+### 7.2 내 쪽 인터넷이 끊기면 모든 모니터에 거짓 장애 알림
+
+**문제** — 감시하는 PC의 인터넷이 끊기면 모든 모니터가 3번 연속 실패해 장애 알림이 한꺼번에 나갈 수 있었습니다.
+
+**원인** — "대상이 죽었다"와 "내가 못 나간다"를 구분할 정보가 없었습니다.
+
+**해결** — 기준 대상(공용 DNS 등)을 10초마다 확인해 모두 2번 연속 실패하면 **LOST**로 보고, 그동안은 실패를 세지 않고 화면에 주황 띠를 띄웁니다. 성공은 "실제로 닿았다"는 증거라 LOST 중에도 복구 판정에 씁니다.
+
+**결과** — 인터넷을 끊고 **17.8초** 뒤 LOST, 그동안 실패 5번은 기록됐지만 장애 0건·알림 **0건**. 다시 연결하고 2.1초 뒤 OK로 돌아왔습니다.
+
+### 7.3 Docker Desktop이 바깥 80·443 TCP를 가짜로 받아 줌
+
+**문제** — 컨테이너로 옮기자 끊김 감지가 절대 LOST가 되지 않았습니다.
+
+**원인** — Docker Desktop(Windows)은 컨테이너가 바깥 주소의 **80·443 포트**로 TCP 접속하면 상대가 없어도 1~2ms 만에 접속을 받아 줍니다. 실측으로 없는 주소(`203.0.113.10`, 문서용 예약 주소)의 80·443은 OPEN, 22·8080·9999는 실패, Windows에서 직접 접속은 실패했습니다. 기준 대상 `1.1.1.1:443`이 늘 성공한 이유입니다.
+
+**해결** — 실사용 compose의 기준 대상을 PING(`1.1.1.1,8.8.8.8`)으로 바꿨습니다. ICMP는 없는 주소에 정직하게 실패합니다. 웹 서버는 TCP 80·443 대신 HTTP 방식으로 등록하도록 설치 안내에 적었습니다(HTTP 요청은 응답이 없으면 정직하게 시간 초과).
+
+**결과** — 컨테이너 안 PING 기준으로 OK 판정, 없는 주소 PING은 실패. 회사망이 ping을 막는 경우의 확인·조정 방법도 [설치 안내](docs/install-windows.md)에 넣었습니다.
+
+### 7.4 CI에서만 가끔 실패하는 알림 테스트
+
+**문제** — 코드 변경이 없는 커밋에서 GitHub Actions의 알림 테스트 1개(225개 중)가 실패했습니다.
+
+**원인** — 테스트는 알림을 넣은 뒤 "다른 앱이 맡은 중"으로 표시(claim)하는데, 그 사이에 0.1초마다 도는 진짜 발송기가 먼저 맡아 보내 버렸습니다. 제품 결함이 아니라 테스트의 경합이었고, 다시 돌리면 대부분 통과하는 좁은 틈이었습니다.
+
+**해결** — 넣기와 맡기를 **한 트랜잭션**으로 묶었습니다. 커밋 전 행은 다른 연결(발송기)에 보이지 않으므로 틈 자체가 없어집니다. 같은 모양의 테스트 하나도 함께 고쳤습니다.
+
+**결과** — 두 호출 사이에 150ms 대기를 일부러 넣으면 수정 전 **20/20 실패**, 수정 후 **20/20 통과**. main CI 초록.
+
+### 7.5 장애 중에 디스코드 주소를 넣으면 알림이 영영 오지 않음
+
+**문제** — 모니터가 이미 장애 중일 때 Webhook을 처음 넣으면 장애 알림을 받을 방법이 없었습니다.
+
+**원인** — 알림은 "상태가 바뀔 때"만 만듭니다. 이미 DOWN이면 다시 바뀌지 않습니다.
+
+**해결** — Webhook을 새로 넣거나 바꾸는 트랜잭션 안에서 "장애 진행 중" 알림 1건을 추가합니다(이미 보낼 알림이 대기 중이면 생략).
+
+**결과** — 8초 안에 1건. 같은 주소를 다시 저장하거나 PUT 2개를 동시에 보내도 추가 0건.
+
+### 7.6 Kafka 중계가 막히면 30초 주기가 34초로 밀림
+
+**문제** — Kafka가 응답하지 않는 동안 확인 간격이 30초에서 34초로 늘었습니다.
+
+**원인** — 아웃박스 중계가 Kafka를 5초 기다리는 동안, 같은 스케줄 스레드 1개를 쓰는 스케줄러도 기다렸습니다.
+
+**해결** — 스케줄 스레드 4개(7.1과 같은 조치).
+
+**결과** — 같은 상황에서 간격 **30.21~30.36초**.
+
+### 주요 결정
+
+| 결정 | 선택과 이유 |
+| --- | --- |
+| 스케줄러와 워커 분리 + Kafka | 스케줄러는 지시서만 발행하고 확인은 워커가 함 → 느린 대상이 일정을 밀지 않음(부하 테스트: 빠름·느림·응답 없음 세 그룹 지연 p95 모두 715ms). 워커·결과처리기·알림은 각자 컨슈머 그룹이라 따로 늘릴 수 있고, 결과처리기가 잠깐 멈춰도 결과는 Kafka에 남음 |
+| 락 두 가지 | "틀려도 다음 차례에 맞춰지는 조율"(스케줄러 한 대만)은 **Redis 락**(`SET NX EX 30`, 토큰 비교 Lua 해제). "한 번만 일어나야 하는 데이터 변경"(UP→DOWN)은 **DB `FOR UPDATE`**(같은 결과 묶음을 8곳에서 동시에 처리해도 DOWN 통보 1건) |
+| 아웃박스 | 상태 변경과 통보 이벤트를 한 트랜잭션으로 저장 → Kafka가 죽어 있어도 "DOWN인데 알림은 영영 없음"이 생기지 않음. 앱 여러 대는 `FOR UPDATE SKIP LOCKED`로 나눠 중계 |
+| 3번 실패 / 1번 복구 (비대칭) | 한 번 실패는 흔한 흔들림 → 3번(30초 주기면 약 1분)이어야 장애. 성공은 실제로 닿았다는 증거라 1번이면 복구 |
+| 최소 주기 30초 | 30초 × 연속 3번 = 약 1분 안에 장애 판정. 대상 하나에 1분에 2번을 넘지 않는 요청 |
+| 알림 맡기는 DB 시계 기준 | 앱 여러 대의 시계가 어긋나도 남이 맡은 알림을 가져가지 않도록 `NOW(6)`를 기준으로 비교(앱 시계 25초 빠른 발송기로 시험) |
+| SSRF·DNS 리바인딩 방어 | 확인 시점에 DNS로 푼 IP를 검사하고, HttpClient의 DNS 해석을 **검사한 IP만 돌려주는 리졸버**로 교체 → 검사 뒤 다른 IP로 접속하는 틈 없음. 리다이렉트는 따라가지 않음 |
+| 가상 스레드 + Semaphore(200) | 확인 대부분은 네트워크 대기 → 가상 스레드로 OS 스레드를 붙잡지 않고, 상한으로 메모리·소켓 폭주 방지 |
+
+**트레이드오프 — 이 규모에 Kafka는 과합니다.** 실사용은 모니터 20개 정도라 `@Scheduled` + 스레드 풀 하나로도 충분합니다. Kafka는 메모리를 약 580MiB 쓰고(부하 테스트 측정), 토픽·컨슈머 그룹·아웃박스처럼 알아야 할 것과 장애 지점이 늘어납니다. 그래도 고른 이유는 ① 일정과 확인의 분리를 프로세스 경계로 강제하고 ② 앱을 여러 대로 늘릴 때 코드 변경 없이 나눠 처리하며 ③ 메시지 유실·중복·순서(키 = monitorId)를 직접 다뤄 보는 것이 이 프로젝트의 학습 목표였기 때문입니다.
+
+## 8. 테스트
+
+### 테스트 전략
+
+| 종류 | 도구 | 대상 |
+| --- | --- | --- |
+| 단위 | JUnit 5 | 가동률 계산, PING 출력 판정, 대상 주소 보안 설정, SPA 주소 되돌리기 등 |
+| 통합 | Spring Boot Test + **Testcontainers** (진짜 MySQL·Redis·Kafka) | 스케줄러 → 워커 → 결과처리 → 알림 전체 흐름, 중복 메시지·동시 처리, 재시도·DLQ, Redis 장애, 끊김 감지 |
+| 가짜 외부 | 테스트용 가짜 디스코드 서버 | 429·5xx·4xx 응답별 재시도, 토큰이 로그에 남지 않는지 |
+| 화면 | Vitest | 상대 시각, 가동률 표시, 폼 오류 매핑, Webhook 입력 → 요청 본문 |
+| CI | GitHub Actions | push마다 백엔드 `gradlew build`(테스트 225개) ∥ 화면 lint·test·build |
+
+### 부하 테스트 결과 (모니터 1,000개, 10분)
+
+같은 Docker 망 안의 가짜 대상(빠름 80%, 2~3초 느림 10%, 응답 없음 10%)만 썼습니다. 자세한 환경·해석·재실행 방법은 [docs/load-test.md](docs/load-test.md).
+
+| 항목 | 결과 |
+| --- | --- |
+| 확인 시작 지연 (예정 시각 대비) | 평균 **0.41초**, p95 **0.72초**, 최대 **0.93초** (2만 건) |
+| 느린 대상의 영향 | 빠름·느림·응답 없음 세 그룹 p95 모두 **715ms** |
+| 확인 간격 | 1,000개 모두 20번씩, 평균 **30.39초**·최대 30.75초, 31초 초과 **0** |
+| 워커 동시 진행 | 최대 200 (상한) |
+| 앱 CPU·메모리 | CPU 평균 **6.8%**, 메모리 **534MiB** / 상한 768MiB |
+
+### 실행 명령 (PowerShell)
+
+```powershell
+.\gradlew.bat build              # 백엔드 빌드 + 테스트 225개 (Docker만 실행 중이면 됨)
+cd frontend; npm.cmd ci; npm.cmd run lint; npm.cmd test; npm.cmd run build
+```
+
+## 9. 실행 방법
 
 ### 회사 PC에 24시간 띄우기 (실사용)
 
-Docker Desktop만 있으면 됩니다. 자세한 순서(Docker·절전 설정, 업데이트, 백업, 한계)는 **[docs/install-windows.md](docs/install-windows.md)**.
+Docker Desktop만 있으면 됩니다. Docker·절전 설정, 업데이트, 백업·복원, 한계는 **[설치 안내](docs/install-windows.md)**.
 
 ```powershell
 Copy-Item .env.example .env      # 비밀번호 두 줄을 꼭 바꾼다
@@ -128,162 +409,129 @@ docker compose -f docker-compose.server.yml up -d --build
 Start-Process http://localhost:8080
 ```
 
-- 로그인 기능이 없으므로 화면·API는 **`127.0.0.1`(이 PC)에서만** 열린다. MySQL·Redis·Kafka는 밖으로 열지 않는다.
-
 ### 개발용 실행
 
-인프라만 Docker로 띄우고 앱은 `bootRun`, 화면은 Vite 개발 서버로 따로 띄운다. 사전 준비: Docker Desktop, JDK 21, Node.js 20 이상.
+인프라만 Docker로 띄우고 앱은 `bootRun`, 화면은 Vite 개발 서버로 띄웁니다. 사전 준비: Docker Desktop, JDK 21, Node.js 20 이상.
 
 ```powershell
 Copy-Item .env.example .env        # 처음 한 번
 docker compose up -d               # MySQL·Redis·Kafka (Kafka UI까지: docker compose --profile tools up -d)
 .\gradlew.bat bootRun              # http://localhost:8080 (API)
+
+cd frontend
+npm.cmd install                    # 처음 한 번
+npm.cmd run dev                    # http://localhost:5173 (/api는 8080으로 프록시)
 ```
+
+<details>
+<summary>개발 환경 문제 해결 (docker·JAVA_HOME·npm.cmd)</summary>
 
 - API 문서 (Swagger UI): http://localhost:8080/swagger-ui.html · OpenAPI(JSON): `/v3/api-docs` · 상태: `/actuator/health`
 - DB 테이블은 앱 시작 시 Flyway(`src/main/resources/db/migration`)가 만든다.
 - 테스트(`.\gradlew.bat build`)는 Testcontainers가 컨테이너를 직접 띄우므로 `docker compose`를 켜지 않아도 된다(Docker만 실행 중이면 됨).
-- `docker`를 찾을 수 없다고 나오면 그 창에서만 경로를 더한다(이 PC는 Docker Desktop이 사용자 폴더에 설치돼 있음):
+- `docker`를 찾을 수 없다고 나오면 그 창에서만 경로를 더한다(Docker Desktop을 사용자 폴더에 설치한 경우):
   ```powershell
   $env:Path += ";$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin"
   ```
-  다른 PC라면(Docker Desktop을 모든 사용자용으로 설치) `$env:Path += ";C:\Program Files\Docker\Docker\resources\bin"`
+  모든 사용자용으로 설치했다면 `$env:Path += ";C:\Program Files\Docker\Docker\resources\bin"`
 - `.\gradlew.bat`가 `JAVA_HOME is not set` 또는 Java 버전 오류를 내면 그 창에서만 JDK 21 경로를 지정하고 다시 실행한다(IntelliJ가 받은 JDK 기준, 다른 곳에 설치했다면 그 경로로):
   ```powershell
   $env:JAVA_HOME = "$env:USERPROFILE\.jdks\openjdk-21.0.2"
   ```
-
-### 화면 실행
-
-백엔드(위 `bootRun`, http://localhost:8080)와 `docker compose`가 **먼저 켜져 있어야** 합니다. Node.js 20 이상이 필요합니다(설치 확인: `node -v`).
-
-```powershell
-cd frontend
-npm.cmd install     # 처음 한 번 (node_modules 폴더가 생김)
-npm.cmd run dev     # → 브라우저에서 http://localhost:5173
-```
-
 - **`npm`이 아니라 `npm.cmd`로 치는 이유:** Windows PowerShell 5.1은 처음에 스크립트 실행이 막혀 있어서(실행 정책 Restricted) `npm`만 치면 `npm.ps1 파일을 로드할 수 없습니다`(PSSecurityException)로 실패한다. `npm.cmd`는 PC 설정을 바꾸지 않고 바로 된다.
-  - (선택) `npm`으로 치고 싶다면 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 실행한다. 내 계정의 PowerShell 설정을 바꾸는 명령이다(내 PC에서 만든 스크립트는 실행 허용, 인터넷에서 받은 스크립트는 서명 필요). 바꾸지 않아도 `npm.cmd`로 모든 명령이 된다.
+  - (선택) `npm`으로 치고 싶다면 한 번만 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 실행한다. 내 계정의 PowerShell 설정을 바꾸는 명령이다. 바꾸지 않아도 `npm.cmd`로 모든 명령이 된다.
+- 화면(5173)이 `/api` 요청을 백엔드(8080)로 대신 넘겨 주므로(Vite 프록시) 백엔드에 CORS 설정이 없어도 된다. 끄려면 그 창에서 `Ctrl + C`. 자세한 내용은 [`frontend/README.md`](frontend/README.md).
 
-- 화면(5173)이 `/api` 요청을 백엔드(8080)로 대신 넘겨 주므로(Vite 프록시) 백엔드에 CORS 설정이 없어도 됩니다.
-- 끄려면 그 창에서 `Ctrl + C`. 자세한 내용은 [`frontend/README.md`](frontend/README.md).
-- 운영(실사용 compose)에서는 화면을 빌드해 스프링이 같이 내보낸다(`Dockerfile`, `SpaWebConfig`). `/monitors/5` 같은 화면 주소로 새로고침해도 `index.html`을 돌려준다.
+</details>
 
 ### 포트
 
-모두 `127.0.0.1`에만 열린다.
+모두 `127.0.0.1`에만 열립니다.
 
 | 서비스 | 호스트 포트 | 비고 |
-|---|---|---|
+| --- | --- | --- |
 | Bocho 앱 | 8080 | 실사용 compose도 8080 (`.env`의 `BOCHO_PORT`로 변경) |
 | MySQL | 3307 | 개발용만. 로컬 MySQL(3306)과 충돌하지 않도록 3307 |
 | Redis | 6379 | 개발용만 |
 | Kafka | 9092 | 개발용만. 컨테이너끼리는 `kafka:29092` |
-| Kafka UI | 8089 | 개발용 `--profile tools`일 때만, http://localhost:8089 |
-| 화면 (Vite 개발 서버) | 5173 | http://localhost:5173 (`npm.cmd run dev`) |
+| Kafka UI | 8089 | 개발용 `--profile tools`일 때만 |
+| 화면 (Vite 개발 서버) | 5173 | `npm.cmd run dev` |
 
-## 더 보기
-
-- [부하 테스트 결과](docs/load-test.md) · [회사 PC 설치 안내](docs/install-windows.md)
-- [학습노트](학습노트/README.md) — 단계별로 무엇을 왜 만들었는지(면접 질문 포함)
-
-## 기능별 동작
-
-### 스케줄러 동작
+## 10. 디렉터리 구조
 
 ```
-Redis ZSET  bocho:schedule   member = monitorId, score = 다음 체크 시각(ms)
-   ┌──────────────┬──────────────┬──────────────┐
-   │ 7 @ 10:00:00 │ 3 @ 10:00:05 │ 9 @ 10:01:00 │  ← score 순으로 정렬
-   └──────────────┴──────────────┴──────────────┘
-        ▲ 매초 "score ≤ 지금"만 앞에서 꺼냄 (최대 500개)
-        │
- [스케줄러] ─ SET bocho:lock:scheduler <토큰> EX 30 NX ─▶ 락을 얻은 인스턴스 하나만 실행
-        │
-        ├─ DB에서 모니터 정보 조회 → check.request 발행 (키 = monitorId, Webhook URL 제외)
-        └─ 발행 성공 → score = 지금 + 주기 / 실패 → score 유지(다음 차례 재시도)
+bocho
+├── src/main/java/com/bocho      # 백엔드 (패키지 구조는 4장)
+├── src/main/resources
+│   ├── application.yml
+│   └── db/migration             # Flyway V1~V5
+├── src/test                     # JUnit 5 + Testcontainers
+├── frontend                     # React 19 + TypeScript (Vite)
+│   └── src/{pages,components,api,hooks,lib}
+├── loadtest                     # 부하 테스트 도구 (가짜 대상, 등록·측정·정리 스크립트)
+├── docs                         # 설치 안내, 부하 테스트, 기능별 동작, 디스코드 안내, 캡처
+├── analysis                     # 로드맵, 단계별 인계 문서(요구사항 → 구현 → 테스트)
+├── 학습노트                     # 단계별 학습노트와 면접 질문
+├── Dockerfile                   # 화면 빌드 → jar 빌드 → JRE 실행 이미지 (멀티 스테이지)
+├── docker-compose.yml           # 개발용 인프라
+├── docker-compose.server.yml    # 회사 PC 24시간용 (앱 포함)
+└── .github/workflows/ci.yml     # GitHub Actions
 ```
 
-- 등록·재개하면 즉시 첫 체크, 정지·삭제하면 스케줄에서 제거된다. DB 커밋이 끝난 뒤에만 Redis에 반영된다.
-- 앱이 시작될 때 DB 기준으로 스케줄을 다시 맞춘다. Redis가 비워져도 복구된다.
-- 앱을 여러 대 띄워도 Redis 분산 락 덕분에 같은 체크가 한 번만 발행된다.
+## 11. 화면
 
-### 워커 동작
+아래 캡처는 데모용으로 24시간 확인 기록을 넣은 로컬 환경입니다. 디스코드 Webhook은 화면 어디에도 원문이 나오지 않습니다(끝 4자리만).
 
-워커는 `check.request`를 컨슈머 그룹 `bocho-worker`(컨슈머 3개 = 파티션 3개)로 소비하고, 지시서 1장마다 **가상 스레드** 1개로 HTTP(GET, 응답 코드 범위)·TCP(포트 연결)·PING(OS `ping` 명령)을 확인한 뒤 결과를 `check.result`(키 = monitorId, JSON)에 발행한다. 동시에 최대 200건, 같은 모니터는 차례대로 처리하고, 느린 대상이 있어도 다른 모니터는 기다리지 않는다. 결과 저장·장애 판정은 하지 않는다(5단계). 형식이 깨졌거나 예정 시각보다 60초 넘게 지난 지시서는 건너뛰고, 처리 건수는 10초마다 한 줄로 로그에 남긴다.
+| 대시보드 — 10초마다 자동 새로고침, 장애 모니터가 맨 위 |
+| --- |
+| ![대시보드](docs/screenshots/dashboard.png) |
 
-- **SSRF 차단**: 기본으로 내부 주소(localhost, 사설·루프백·링크 로컬 IP 등)는 확인하지 않는다. 등록 API는 내부 IP·localhost 직접 입력을 400으로 거절하고, 워커는 DNS로 푼 IP를 검사한 뒤 그 IP로만 접속한다(리다이렉트는 따라가지 않음). 개발할 때만 `.env`의 `BOCHO_ALLOW_PRIVATE_TARGETS=true`로 허용한다.
+| 모니터 상세 — 가동률 24h·7d·30d, 응답 시간 그래프(빨간 막대 = 실패), 장애 이력·확인 기록 |
+| --- |
+| ![모니터 상세](docs/screenshots/monitor-detail.png) |
 
-### 결과처리기 동작
+| 모니터 등록 — 방식별 입력 예시, 잘못 넣으면 서버가 알려 준 이유가 칸 아래에 |
+| --- |
+| ![모니터 등록](docs/screenshots/monitor-form.png) |
 
-결과처리기는 `check.result`를 컨슈머 그룹 `bocho-processor`(컨슈머 3개)로 **묶음** 소비해 MySQL `check_result`에 INSERT 한 문장으로 저장하고(같은 `requestId`는 한 번만), Redis의 모니터별 연속 실패 횟수로 상태를 판정한다. **연속 3번 실패하면 DOWN**, DOWN 중 성공 1번이면 UP(복구)이며, 상태가 **바뀔 때만** 장애 이력(`incident`)을 열고 닫고 `monitor.status-changed`(키 = monitorId)에 이벤트를 발행한다. 첫 성공(UNKNOWN → UP)은 알리지 않고, `PING_UNAVAILABLE`과 늦게 도착한 결과는 판정에 쓰지 않는다. 이벤트는 상태 변경과 같은 트랜잭션으로 아웃박스 표(`status_event_outbox`)에 저장한 뒤 1초마다 Kafka로 보내므로, Kafka가 잠시 죽어도 사라지지 않는다. 확인 기록은 30일 뒤 매일 새벽 나눠서 삭제하고, 장애 이력은 영구 보관한다. 모니터 조회 응답에는 `lastCheckedAt`(마지막 확인), `statusChangedAt`(상태 변경 시각)이 들어 있다.
+| 부하 테스트 중 대시보드 — 모니터 1,000개 |
+| --- |
+| ![부하 테스트 대시보드](docs/screenshots/loadtest-dashboard.png) |
 
-### 알림 동작
+## 12. 다른 서비스와 비교
 
-알림은 `monitor.status-changed`를 컨슈머 그룹 `bocho-notifier`로 받아 `notification` 표(보낼 알림함)에 PENDING으로 넣기만 하고, 발송기가 1초마다 모니터별로 가장 오래된 알림 한 건씩 그 모니터의 디스코드 Webhook(보내는 순간 DB에서 읽음)으로 장애(빨강)·복구(초록, 장애 시간 포함) 카드를 보낸다. 디스코드가 429면 알려 준 시간 뒤에, 5xx·연결 실패·시간 초과면 1·2·4…최대 30초 간격으로 **1시간 동안** 다시 보내고(회사 인터넷이 잠깐 끊겨도 알림이 빠지지 않게), 404 같은 4xx는 바로 포기한다. 끝내 못 보낸 통보는 FAILED로 남기고 `monitor.status-changed.dlq` 토픽에 보관한다. 재시도 상태가 DB에 있어 앱을 재시작해도 이어서 보내고, 한 모니터가 재시도 중이어도 다른 모니터 알림은 바로 나간다. 같은 통보(eventId)는 한 번만 보내고, 앱이 2대여도 보내기 전에 알림을 "맡는" 표시(조건부 UPDATE)를 해서 한 대만 보낸다. 같은 모니터의 복구 알림은 장애 알림이 끝난 뒤에 나간다. 1시간 지난 통보와 Webhook이 없는 모니터는 보내지 않는다(SKIPPED). 알림 문구에는 `@everyone` 같은 멘션이 울리지 않고, Webhook 토큰은 로그·에러 응답·DLQ에 남지 않는다.
+CloudWatch Synthetics, UptimeRobot 같은 서비스는 **인터넷 바깥에서** 들어와 확인합니다. 공개 웹사이트에는 충분하지만 ① 사내망 안 서버나 "우리 사무실에서 실제로 보이는가"는 확인할 수 없고 ② 확인 주기·모니터 수·알림 방식이 요금제에 묶입니다.
 
-### 조회 API 동작
+| 항목 | 외부 감시 서비스 | Bocho |
+| --- | --- | --- |
+| 확인하는 위치 | 서비스 제공자의 서버 | 감시하고 싶은 쪽(회사 PC) |
+| 내 쪽 인터넷 끊김 구분 | 해당 없음 | LOST로 판정 보류 |
+| 주기·개수 | 요금제에 따라 | 30초부터, 1,000개 시험 |
+| 감시 PC가 꺼지면 | 영향 없음 | **감시도 멈춤** (약점) |
 
-8단계 화면이 쓸 읽기 전용 API다. 대시보드는 모니터 수와 상관없이 SELECT 5번으로 계산하고(N+1 없음) 결과를 Redis에 최대 5초 두되, 상태가 바뀌거나 모니터를 등록·수정·삭제·정지·재개하면 커밋 직후 캐시를 지워 다음 요청부터 바로 새 값이 나온다. Redis가 멈추거나 죽어도 300ms만 기다리고 DB에서 계산해 200으로 답한다(응답 헤더 `X-Cache: HIT/MISS`). 응답 시간 그래프는 원본 기록 대신 구간(24h=5분, 7d=1시간, 30d=6시간) 평균으로 묶어 보낸다. 시각은 모두 `+09:00`, 실패 이유는 코드와 한국어 설명(`TIMEOUT` / `응답 시간 초과`)을 함께 준다. Webhook 주소는 어떤 응답에도 나오지 않는다.
+이미 있는 서비스를 대신하려는 것보다, 일정·분산 처리·멱등성·장애 판정을 직접 설계해 보는 것이 목적입니다.
 
-**가동률(시간 기준)** = (감시 시간 − 장애 시간) ÷ 감시 시간. 감시 시간은 기간(24시간·7일·30일)에서 **일시정지한 시간**과 등록 전 시간을 뺀 것이고, 장애 시간은 장애 이력(연속 3번 실패로 DOWN이 된 때부터 복구까지 = 디스코드 장애 알림부터 복구 알림까지) 중 정지와 겹친 부분을 뺀 것이다. 그래서 점검하려고 정지해 둔 시간은 가동률을 깎지 않는다. 예: 24시간 중 1시간 장애 → 95.83%. 소수 둘째 자리에서 **버림**이라 장애가 조금이라도 있으면 100.00이 나오지 않고, 감시한 시간이 없으면(기간 내내 정지) `null`이다. 정지 이력(`monitor_pause`)은 7단계 배포부터 쌓이므로 그 전의 정지 기간은 알 수 없다(배포 때 이미 정지 중이던 모니터는 마지막 수정 시각부터 정지로 기록).
+## 13. 회고 / 개선 계획
 
-### 화면 동작
+### 확인한 성과
 
-React + TypeScript 화면 4개(대시보드 `/`, 모니터 상세 `/monitors/:id`, 등록·수정 `/monitors/new`·`/monitors/:id/edit`, 장애 이력 `/incidents`)가 위 조회 API와 모니터 API만 부른다(백엔드 변경 없음). 대시보드는 10초마다 `GET /api/dashboard`를 다시 부르고(브라우저 탭이 안 보이면 쉼), 서버 캐시가 상태 변경 즉시 지워지므로 백엔드가 DOWN으로 판정한 뒤 **10초 안에** 빨강으로 바뀐다(실측 2회 8.7초·9.3초). 응답 타입은 `frontend/src/api/types.ts` 한 파일에 백엔드 DTO와 같은 모양으로 모아 두었다. 수정 화면의 Webhook은 "변경 안 함(null) / 새 주소 / 삭제(빈 문자열)" 중 고르고, 서버가 준 입력 오류(`fieldErrors`)는 해당 칸 아래에 그대로 보인다. 백엔드가 꺼져 있으면 하얀 화면 대신 "서버에 연결할 수 없습니다"와 다시 시도 버튼이 나온다.
+- 스케줄러와 워커를 Kafka로 나눠, 느린 대상이 섞여도 확인 일정이 밀리지 않는 것을 1,000개 부하 테스트로 수치화했습니다.
+- "조율은 Redis 락, 한 번만 일어나야 하는 변경은 DB 잠금·UNIQUE"라는 기준으로 중복 알림·중복 저장을 막았습니다.
+- 아웃박스와 DB 알림함으로 Kafka·디스코드·앱 재시작 중에도 알림이 사라지거나 두 번 가지 않게 했습니다.
+- 감시하는 쪽의 인터넷 끊김을 구분해 거짓 장애 알림을 없앴고, Docker Desktop의 80·443 동작처럼 환경에서 생기는 함정을 실측으로 찾았습니다.
+- 단계마다 요구사항 → 구현 → 테스트 문서를 남기고, 실패한 검증은 원인을 재현한 뒤 고쳤습니다.
 
-## API
+### 현재 한계
 
-자세한 요청·응답 형식은 Swagger UI에서 확인하고 바로 실행해 볼 수 있습니다.
+- 로그인 기능이 없어 화면·API를 `127.0.0.1`(이 PC)에서만 엽니다.
+- 감시하는 PC가 꺼지거나 Windows 업데이트로 재부팅되면(로그인 전까지) 감시가 멈춥니다.
+- Bocho 자신을 감시하는 장치가 없습니다(Bocho가 멈추면 알림도 없음).
+- 감시 대상의 헬스체크가 얕습니다. 대상 서버가 응답만 하면 DB 등 내부 상태가 나빠도 UP으로 봅니다.
+- Docker 로그 크기 제한을 두지 않았습니다.
 
-| 메서드 | 경로 | 설명 |
-|---|---|---|
-| POST | `/api/monitors` | 모니터 등록 |
-| GET | `/api/monitors?page=0&size=20` | 모니터 목록 (최신 등록순) |
-| GET | `/api/monitors/{id}` | 모니터 상세 |
-| PUT | `/api/monitors/{id}` | 모니터 수정 |
-| DELETE | `/api/monitors/{id}` | 모니터 삭제 |
-| PATCH | `/api/monitors/{id}/pause` | 일시정지 |
-| PATCH | `/api/monitors/{id}/resume` | 재개 |
-| POST | `/api/monitors/{id}/test-notification` | 디스코드 테스트 알림 보내기 |
-| GET | `/api/dashboard` | 대시보드: UP/DOWN/UNKNOWN/정지 개수, 진행 중 장애 수, 못 보낸 알림(FAILED) 수 + 모니터별 상태·마지막 확인·24시간 가동률 |
-| GET | `/api/monitors/{id}/uptime` | 가동률 24h / 7d / 30d (+ 기간별 장애 횟수·장애 시간·정지 시간) |
-| GET | `/api/monitors/{id}/checks?page=0&size=20&from=&to=&success=` | 확인 기록 (최신순, 기간·성공/실패 필터) |
-| GET | `/api/monitors/{id}/response-times?range=24h` | 응답 시간 그래프 (구간 평균·최대, 확인 수, 실패 수) |
-| GET | `/api/monitors/{id}/incidents?page=0&size=20` | 그 모니터의 장애 이력 (최신순) |
-| GET | `/api/incidents?status=OPEN` | 전체 장애 이력 (`OPEN` 진행 중만 / `CLOSED` 끝난 것만 / 생략 전부) |
+### 개선 계획
 
-- 페이지 크기는 최대 100. 없는 모니터는 404(`MONITOR_NOT_FOUND`), 잘못된 `range`·날짜·`status`는 400(`INVALID_INPUT`).
-- `from`/`to`는 오프셋을 붙인 시각(`2026-12-10T09:00:00+09:00`). 주소창·curl에서는 `+`를 `%2B`로 적는다.
-
-## 내 디스코드에 알림 받기
-
-모니터마다 디스코드 채널을 하나 정해 두면, 장애가 나면 🔴 빨간 카드, 복구되면 🟢 초록 카드(장애 시간 포함)가 그 채널에 올라옵니다.
-
-> 2026-12-09에 실제 디스코드 채널로 테스트·장애·복구 카드가 오는 것과 아래 메뉴 경로를 사용자가 직접 확인했습니다.
-
-1. **채널 정하기**: 알림을 받을 디스코드 서버에서 채널을 고릅니다(예: `#서버-알림`). 그 서버에서 **웹후크 관리** 권한이 있어야 합니다(서버를 만든 사람이면 있음).
-2. **웹후크 만들기**: 채널 이름 옆 **톱니바퀴(채널 편집)** → **연동** → **웹후크** → **새 웹후크** → 이름(예: `Bocho`)과 채널 확인.
-3. **URL 복사**: **웹후크 URL 복사**를 누릅니다. `https://discord.com/api/webhooks/숫자/긴문자열` 모양입니다.
-   - 이 주소를 아는 사람은 누구나 그 채널에 글을 쓸 수 있습니다. 비밀번호처럼 다루고, 채팅·깃허브에 올리지 마세요. 새면 디스코드에서 웹후크를 지우고 새로 만드세요.
-4. **모니터에 넣기**: 화면에서 모니터 등록·수정의 **디스코드 Webhook** 칸에 붙여 넣는 것이 가장 쉽습니다. API로 넣으려면(PowerShell):
-   ```powershell
-   $body = '{"name":"배차 ERP","type":"HTTP","target":"https://erp.example.com/health","intervalSeconds":60,
-     "discordWebhookUrl":"https://discord.com/api/webhooks/숫자/긴문자열"}'
-   Invoke-RestMethod -Method Post http://localhost:8080/api/monitors -ContentType "application/json; charset=utf-8" `
-     -Body ([Text.Encoding]::UTF8.GetBytes($body))
-   ```
-   - 본문을 `[Text.Encoding]::UTF8.GetBytes(…)`로 넘기는 이유: Windows PowerShell 5.1은 문자열 본문의 한글을 깨뜨려 보낸다. 바이트로 넘기면 한글 이름이 그대로 등록된다.
-   - 이미 등록한 모니터는 수정(PUT `/api/monitors/{id}`)으로 넣습니다(PUT은 전체 수정이라 다른 값도 함께 보냄).
-   - 응답 화면에서 한글 이름이 `ë°°…`처럼 보여도 저장은 정상이다(5.1이 응답을 읽을 때만 깨짐, 화면·`curl.exe`로는 정상).
-   조회 응답에는 주소 대신 `"hasDiscordWebhook":true`, 끝 4자리만 보이는 `discordWebhookMasked`가 나옵니다.
-5. **테스트 알림**: 화면의 모니터 상세에서 **테스트 알림** 버튼, 또는 등록한 모니터 id로(PowerShell). 채널에 `🔔 [테스트] 배차 ERP — Bocho 알림 연결 확인`이 오면 끝입니다.
-   ```powershell
-   Invoke-RestMethod -Method Post http://localhost:8080/api/monitors/1/test-notification
-   ```
-   | 응답 | 뜻 |
-   |---|---|
-   | 200 `{"status":"SENT",…}` | 디스코드가 받음 |
-   | 400 `NO_WEBHOOK` | 이 모니터에 웹후크가 없음 |
-   | 502 `DISCORD_FAILED` (디스코드 응답 코드 401·404) | 웹후크가 지워졌거나 주소가 틀림 → 2~4번 다시 |
+- 로그인을 추가해 같은 망의 다른 PC에서도 화면을 열 수 있게 합니다.
+- 개인 AWS 계정에 포트폴리오용 데모를 배포합니다(로드맵 9-3).
+- 감시 대상 쪽에 DB 연결까지 확인하는 깊은 헬스체크 엔드포인트를 두도록 권장 안내를 추가합니다.
+- 외부 무료 감시 서비스로 Bocho 자신의 상태 주소를 감시하는 자기 감시를 둡니다.
