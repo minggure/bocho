@@ -204,8 +204,6 @@ bocho
 │   └── src/{pages,components,api,hooks,lib}
 ├── loadtest                     # 부하 테스트 도구 (가짜 대상, 등록·측정·정리 스크립트)
 ├── docs                         # 설치 안내, 부하 테스트, 기능별 동작, 디스코드 안내, 캡처
-├── analysis                     # 로드맵, 단계별 인계 문서(요구사항 → 구현 → 테스트)
-├── 학습노트                     # 단계별 학습노트와 면접 질문
 ├── Dockerfile                   # 화면 빌드 → jar 빌드 → JRE 실행 이미지 (멀티 스테이지)
 ├── docker-compose.yml           # 개발용 인프라
 ├── docker-compose.server.yml    # 앱까지 포함한 전체 실행용

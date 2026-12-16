@@ -41,3 +41,8 @@ out/
 
 ### 부하 테스트 결과 원본 (요약은 docs/load-test.md)
 loadtest/results/
+
+### 인계 문서·학습노트는 비공개 저장소 minggure/bocho-notes (같은 폴더의 .notes.git으로 관리)
+/analysis/
+/학습노트/
+/.notes.git/

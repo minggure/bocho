@@ -143,4 +143,3 @@ Start-Process http://localhost:8080
 - [설계 결정과 회고](docs/design-decisions.md) — 트러블슈팅 전문, 주요 결정, 다른 서비스 비교, 한계와 개선 계획
 - [개발·테스트 안내](docs/development.md) — 버전, 테스트 전략, 개발용 실행, 포트, 화면 캡처
 - [기능별 동작](docs/how-it-works.md) · [디스코드 알림 받기](docs/discord.md) · [부하 테스트](docs/load-test.md) · [설치 안내](docs/install-windows.md)
-- [학습노트](학습노트/README.md) — 단계별로 무엇을 왜 만들었는지(면접 질문 포함)

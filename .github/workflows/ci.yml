@@ -1,12 +1,12 @@
 name: CI
 
 # push·PR마다 백엔드 전체 테스트(Testcontainers: MySQL·Redis·Kafka 실제 컨테이너)와 화면 검사를 돌린다.
-# 문서만 바뀐 커밋(학습노트·인계 문서·*.md)은 건너뛴다 → 비공개 저장소 무료 사용 시간(월 2,000분) 절약
+# 문서만 바뀐 커밋(*.md, docs/)은 건너뛴다 → 비공개 저장소 무료 사용 시간(월 2,000분) 절약
 on:
   push:
-    paths-ignore: ["**/*.md", "학습노트/**", "analysis/**", "docs/**"]
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
-    paths-ignore: ["**/*.md", "학습노트/**", "analysis/**", "docs/**"]
+    paths-ignore: ["**/*.md", "docs/**"]
   workflow_dispatch:
 
 # 같은 브랜치에 새 push가 오면 앞의 실행은 취소 (시간 절약)
