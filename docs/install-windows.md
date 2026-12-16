@@ -3,7 +3,7 @@
 Windows PC 한 대에서 Bocho 전체(화면 + API + MySQL·Redis·Kafka)를 **명령 한 번**으로 띄우고, PC를 다시 켜도 저절로 다시 뜨게 하는 안내입니다.
 모든 명령은 **PowerShell**에 그대로 붙여 넣으면 됩니다.
 
-> 개발용 실행(인프라만 Docker로 띄우고 `bootRun`·`npm run dev`)은 [README의 개발용 실행](../README.md#개발용-실행)을 보세요. 이 문서는 실사용용입니다.
+> 개발용 실행(인프라만 Docker로 띄우고 `bootRun`·`npm run dev`)은 [개발·테스트 안내의 개발용 실행](development.md#개발용-실행)을 보세요. 이 문서는 실사용용입니다.
 
 ## 0. 준비물
 
