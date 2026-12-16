@@ -8,7 +8,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 public record IncidentResponse(
 		@Schema(example = "7") long id,
 		@Schema(example = "1") long monitorId,
-		@Schema(example = "ERP 1호기") String monitorName,
+		@Schema(example = "웹 서버 1호기") String monitorName,
 		@Schema(description = "장애 시작 (연속 실패가 기준 횟수에 닿은 확인 시각)", example = "2026-12-10T13:58:02.331+09:00") OffsetDateTime startedAt,
 		@Schema(description = "복구 시각. 진행 중이면 null", example = "2026-12-10T14:02:05.120+09:00") OffsetDateTime endedAt,
 		@Schema(description = "진행 중 여부", example = "false") boolean ongoing,

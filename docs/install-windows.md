@@ -1,9 +1,9 @@
-# 회사 PC(Windows)에 Bocho를 24시간 띄우기
+# Windows PC에 Bocho를 계속 실행해 두기
 
 Windows PC 한 대에서 Bocho 전체(화면 + API + MySQL·Redis·Kafka)를 **명령 한 번**으로 띄우고, PC를 다시 켜도 저절로 다시 뜨게 하는 안내입니다.
 모든 명령은 **PowerShell**에 그대로 붙여 넣으면 됩니다.
 
-> 개발용 실행(인프라만 Docker로 띄우고 `bootRun`·`npm run dev`)은 [개발·테스트 안내의 개발용 실행](development.md#개발용-실행)을 보세요. 이 문서는 실사용용입니다.
+> 개발용 실행(인프라만 Docker로 띄우고 `bootRun`·`npm run dev`)은 [개발·테스트 안내의 개발용 실행](development.md#개발용-실행)을 보세요. 이 문서는 앱까지 컨테이너로 실행하는 방법입니다.
 
 ## 0. 준비물
 
@@ -82,9 +82,9 @@ Start-Process http://localhost:8080
 
 - 3번 연속 실패하면 🔴 장애 알림, 다시 성공하면 🟢 복구 알림(장애 시간 포함)이 옵니다.
 - 화면 맨 위에 **주황 띠**("Bocho 서버의 네트워크 연결이 끊긴 것 같습니다")가 보이면 감시 대상이 아니라 **이 PC의 인터넷**이 끊긴 것입니다. 그동안은 장애 판정·알림을 멈추고, 연결이 돌아오면 띠가 저절로 사라집니다. 랜선·와이파이·공유기를 확인하세요.
-- **설치 직후부터 인터넷은 되는데 주황 띠가 계속 떠 있으면** 회사망이 ping(ICMP)을 막는 것일 수 있습니다. 실사용 compose는 끊김 확인에 `1.1.1.1`·`8.8.8.8`로 ping을 보내는데, 이게 막히면 늘 "끊김"으로 보여 **장애 판정·알림이 계속 보류**됩니다.
+- **설치 직후부터 인터넷은 되는데 주황 띠가 계속 떠 있으면** 네트워크가 ping(ICMP)을 막는 것일 수 있습니다. 이 compose는 끊김 확인에 `1.1.1.1`·`8.8.8.8`로 ping을 보내는데, 이게 막히면 늘 "끊김"으로 보여 **장애 판정·알림이 계속 보류**됩니다.
   - 확인: `docker exec bocho-server-app ping -c 2 -W 2 1.1.1.1` → `0% packet loss`가 아니라 `100% packet loss`면 ping이 막힌 것
-  - 조정: `.env`에 `BOCHO_REFERENCE_TARGETS=1.1.1.1:53,8.8.8.8:53`처럼 **80·443이 아닌** TCP 포트로 바꾸거나(80·443은 Docker Desktop이 가짜로 받아 줘서 끊김을 못 잡음), `BOCHO_REFERENCE_TARGETS=`(빈 값)로 끊김 감지를 끈 뒤 `docker compose -f docker-compose.server.yml up -d`. 53번 포트가 회사망에서 열리는지는 위와 같이 `docker exec bocho-server-app nc -z -w 3 1.1.1.1 53; echo $LASTEXITCODE`(0이면 열림)로 먼저 확인합니다(dev는 바깥 접속을 하지 않아 이 값은 확인 안 함)
+  - 조정: `.env`에 `BOCHO_REFERENCE_TARGETS=1.1.1.1:53,8.8.8.8:53`처럼 **80·443이 아닌** TCP 포트로 바꾸거나(80·443은 Docker Desktop이 가짜로 받아 줘서 끊김을 못 잡음), `BOCHO_REFERENCE_TARGETS=`(빈 값)로 끊김 감지를 끈 뒤 `docker compose -f docker-compose.server.yml up -d`. 53번 포트가 이 네트워크에서 열리는지는 위와 같이 `docker exec bocho-server-app nc -z -w 3 1.1.1.1 53; echo $LASTEXITCODE`(0이면 열림)로 먼저 확인합니다(dev는 바깥 접속을 하지 않아 이 값은 확인 안 함)
 
 ## 5. 평소 관리
 
@@ -120,7 +120,7 @@ docker compose -f $c restart app
 ## 6. 보안: 왜 이 PC에서만 열리나
 
 Bocho에는 **로그인 기능이 없습니다.** 화면이 열리면 누구나 모니터를 등록·삭제할 수 있으므로 앱 포트를 `127.0.0.1`(이 PC 자신)에만 열었습니다. MySQL·Redis·Kafka는 아예 밖으로 열지 않고 컨테이너끼리만 통신합니다.
-같은 사무실의 다른 PC에서 보고 싶어도 포트를 `0.0.0.0`으로 바꾸지 마세요(로그인 기능이 생기기 전까지).
+같은 네트워크의 다른 PC에서 보고 싶어도 포트를 `0.0.0.0`으로 바꾸지 마세요(로그인 기능이 생기기 전까지).
 
 ## 7. 한계 (꼭 알아 두기)
 
@@ -140,4 +140,4 @@ Bocho에는 **로그인 기능이 없습니다.** 화면이 열리면 누구나 
 | 재부팅 뒤 안 뜸 | Docker Desktop이 켜졌는지(작업 표시줄 고래 아이콘), 1번의 "로그인 시 시작"이 켜졌는지 |
 | PING 모니터가 "ping 권한 없음" | `docker-compose.server.yml`의 `sysctls` 줄을 지우지 않았는지 |
 | 모든 모니터가 실패 + 주황 띠 | 이 PC의 인터넷 문제 (위 4번) |
-| 인터넷은 되는데 주황 띠가 계속 | 회사망이 ping을 막음 → 위 4번의 확인·조정 |
+| 인터넷은 되는데 주황 띠가 계속 | 네트워크가 ping을 막음 → 위 4번의 확인·조정 |

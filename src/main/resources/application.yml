@@ -114,7 +114,7 @@ bocho:
     # 디스코드 주소. 테스트에서만 가짜 서버로 바꾼다 (Webhook URL의 경로 /api/webhooks/... 는 그대로 붙인다)
     discord-base-url: https://discord.com
     request-timeout: 5s
-    # 연결 실패·시간 초과·5xx·429면 이 시간 동안 계속 다시 보낸다 (회사 인터넷이 잠깐 끊겨도 알림이 빠지지 않게)
+    # 연결 실패·시간 초과·5xx·429면 이 시간 동안 계속 다시 보낸다 (감시하는 쪽 인터넷이 잠깐 끊겨도 알림이 빠지지 않게)
     retry-window: 1h
     # 다시 보낼 간격: 1초부터 2배씩, 최대 30초
     initial-backoff: 1s
@@ -137,7 +137,7 @@ bocho:
   connectivity:
     # 내 쪽 연결 끊김 감지 기준 대상. TCP는 host:port, PING은 host. 모두 연속 2번 실패하면 "Bocho 쪽 네트워크 끊김"(LOST)으로 보고
     # 그동안 실패를 장애로 세지 않는다. 비우면(BOCHO_REFERENCE_TARGETS=) 기능이 꺼진다(DISABLED).
-    # 관리자가 넣는 값이라 내부 주소 차단을 하지 않는다 → 사내망 감시라면 회사 공유기·게이트웨이(예: 192.168.0.1:80)도 하나 넣는다
+    # 관리자가 넣는 값이라 내부 주소 차단을 하지 않는다 → 내부망 감시라면 공유기·게이트웨이(예: 192.168.0.1:80)도 하나 넣는다
     reference-targets: ${BOCHO_REFERENCE_TARGETS:1.1.1.1:443,8.8.8.8:443}
     check-interval-ms: 10000
     # 기준 대상 하나를 기다리는 시간

@@ -108,7 +108,7 @@ export function fieldErrorMap(errors: { field: string; message: string }[]): Rec
 
 /** 방식별 대상 입력 예시 */
 export const TARGET_HINT: Record<MonitorType, string> = {
-  HTTP: '예: https://erp.example.com/health 또는 http://10.0.0.11:8080/health',
+  HTTP: '예: https://app.example.com/health 또는 http://10.0.0.11:8080/health',
   TCP: '예: 10.0.0.11:5432 (호스트:포트)',
-  PING: '예: 10.0.0.11 또는 erp.example.com (호스트만)',
+  PING: '예: 10.0.0.11 또는 app.example.com (호스트만)',
 }

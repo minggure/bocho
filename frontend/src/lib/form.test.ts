@@ -3,7 +3,7 @@ import type { Monitor } from '../api/types'
 import { checkForm, EMPTY_FORM, EMPTY_NEW_WEBHOOK_MESSAGE, fieldErrorMap, formFromMonitor, toRequest, type MonitorForm } from './form'
 
 const URL = 'https://discord.com/api/webhooks/1/abcd'
-const base: MonitorForm = { ...EMPTY_FORM, name: ' ERP 1 ', target: ' https://erp.local/health ' }
+const base: MonitorForm = { ...EMPTY_FORM, name: ' 서버 1 ', target: ' https://app.local/health ' }
 
 describe('Webhook 3가지 선택 → 요청 본문', () => {
   it('수정: 변경 안 함 = null(기존 유지)', () => {
@@ -33,7 +33,7 @@ describe('Webhook 3가지 선택 → 요청 본문', () => {
 describe('입력 칸 → 요청 본문', () => {
   it('숫자 변환, 공백 제거', () => {
     const body = toRequest(base, 'create')
-    expect(body).toMatchObject({ name: 'ERP 1', target: 'https://erp.local/health', intervalSeconds: 60, timeoutSeconds: 5, expectedStatusMin: 200, expectedStatusMax: 299 })
+    expect(body).toMatchObject({ name: '서버 1', target: 'https://app.local/health', intervalSeconds: 60, timeoutSeconds: 5, expectedStatusMin: 200, expectedStatusMax: 299 })
   })
   it('빈 칸·숫자 아닌 값은 null(서버가 필수 안내 또는 기본값)', () => {
     const body = toRequest({ ...base, intervalSeconds: '', timeoutSeconds: 'abc' }, 'create')

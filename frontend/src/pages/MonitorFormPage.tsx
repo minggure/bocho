@@ -110,7 +110,7 @@ function FormBody({ mode, initial, monitor }: { mode: 'create' | 'edit'; initial
       )}
 
       <Field label="이름" error={errors.name}>
-        <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 배차 ERP 1호기" maxLength={100} />
+        <input value={form.name} onChange={(e) => set('name', e.target.value)} placeholder="예: 웹 서버 1호기" maxLength={100} />
       </Field>
 
       <Field label="방식" error={errors.type}>

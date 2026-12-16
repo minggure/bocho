@@ -73,7 +73,7 @@ class NotifierEndToEndTests {
 			closedPort = socket.getLocalPort();
 		}
 		long id = this.monitorService
-			.create(new MonitorRequest("배차 ERP", MonitorType.TCP, "127.0.0.1:" + closedPort, 30, 2, null, null,
+			.create(new MonitorRequest("업무 서버", MonitorType.TCP, "127.0.0.1:" + closedPort, 30, 2, null, null,
 					"https://discord.com/api/webhooks/123/e2eToken"))
 			.id();
 		for (int round = 1; round <= 3; round++) {
@@ -86,7 +86,7 @@ class NotifierEndToEndTests {
 		}
 		List<FakeDiscordServer.Received> got = DISCORD.await(1, Duration.ofSeconds(30));
 		assertThat(got).hasSize(1);
-		assertThat((String) JsonPath.read(got.get(0).body(), "$.embeds[0].title")).isEqualTo("🔴 [장애] 배차 ERP");
+		assertThat((String) JsonPath.read(got.get(0).body(), "$.embeds[0].title")).isEqualTo("🔴 [장애] 업무 서버");
 		assertThat(got.get(0).body()).contains("연결 거부 (포트 닫힘)");
 		assertThat(got.get(0).uri()).isEqualTo("/api/webhooks/123/e2eToken");
 		Thread.sleep(2000);

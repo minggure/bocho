@@ -130,8 +130,8 @@ class ConnectivityProcessorTests {
 
 	@Test
 	void lostHoldsFailuresButRecoveriesStillWorkAndCountsRestartAfterOk() {
-		long a = createMonitor("ERP 1호기");
-		long b = createMonitor("ERP 2호기 (이미 장애)");
+		long a = createMonitor("웹 서버 1호기");
+		long b = createMonitor("웹 서버 2호기 (이미 장애)");
 		process(success(a), failure(a), failure(a)); // A: 실패 2번 쌓임
 		process(failure(b), failure(b), failure(b)); // B: DOWN
 		assertThat(status(b)).isEqualTo(MonitorStatus.DOWN);

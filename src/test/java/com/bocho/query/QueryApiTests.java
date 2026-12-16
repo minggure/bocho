@@ -309,8 +309,8 @@ class QueryApiTests {
 
 	@Test
 	void incidentsPerMonitorAndOverallWithOpenFilter() throws Exception {
-		long x = insertMonitor("ERP 1호기", true, "DOWN", NOW.minusDays(1), null);
-		long y = insertMonitor("ERP 2호기", true, "UP", NOW.minusDays(1), null);
+		long x = insertMonitor("웹 서버 1호기", true, "DOWN", NOW.minusDays(1), null);
+		long y = insertMonitor("웹 서버 2호기", true, "UP", NOW.minusDays(1), null);
 		insertIncident(x, NOW.minusHours(5), NOW.minusHours(5).plusSeconds(243), "CONNECTION_REFUSED");
 		insertIncident(x, NOW.minusHours(1), null, "TIMEOUT");
 		insertIncident(y, NOW.minusHours(2), NOW.minusMinutes(90), "UNEXPECTED_STATUS");
@@ -332,8 +332,8 @@ class QueryApiTests {
 
 		this.mvc.perform(get("/api/incidents"))
 			.andExpect(jsonPath("$.totalElements").value(3))
-			.andExpect(jsonPath("$.content[0].monitorName").value("ERP 1호기"))
-			.andExpect(jsonPath("$.content[1].monitorName").value("ERP 2호기"))
+			.andExpect(jsonPath("$.content[0].monitorName").value("웹 서버 1호기"))
+			.andExpect(jsonPath("$.content[1].monitorName").value("웹 서버 2호기"))
 			.andExpect(jsonPath("$.content[2].durationText").value("4분 3초"));
 		this.mvc.perform(get("/api/incidents").param("status", "OPEN"))
 			.andExpect(jsonPath("$.totalElements").value(1))
@@ -342,7 +342,7 @@ class QueryApiTests {
 		this.mvc.perform(get("/api/incidents").param("status", "closed").param("size", "1"))
 			.andExpect(jsonPath("$.totalElements").value(2))
 			.andExpect(jsonPath("$.totalPages").value(2))
-			.andExpect(jsonPath("$.content[0].monitorName").value("ERP 2호기"));
+			.andExpect(jsonPath("$.content[0].monitorName").value("웹 서버 2호기"));
 	}
 
 	// ---------- 대시보드 ----------

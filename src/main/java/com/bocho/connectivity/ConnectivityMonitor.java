@@ -39,7 +39,7 @@ import com.bocho.worker.ReferenceProbe;
  * 조회 쪽이 대시보드 캐시를 지운다. 디스코드로는 알리지 않는다(끊긴 동안은 보낼 수도 없다).
  * <p>
  * 판정은 <b>앱 메모리</b>에 두고 이 앱의 결과 처리에 쓴다(Redis가 멈춰도 판정이 된다). Redis {@value #REDIS_KEY}에는 마지막 판정을 적어 둔다(참고용).
- * 앱이 여러 대면 각 앱이 자기 판정을 쓴다 — 실사용은 1대라 충분하다.
+ * 앱이 여러 대면 각 앱이 자기 판정을 쓴다 — 보통 1대로 운영하므로 충분하다.
  */
 @Component
 @EnableConfigurationProperties(ConnectivityProperties.class)

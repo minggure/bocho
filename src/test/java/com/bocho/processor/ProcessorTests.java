@@ -152,7 +152,7 @@ class ProcessorTests {
 
 	@Test
 	void threeConsecutiveFailuresTurnDownOnceAndOneSuccessRecovers() {
-		long id = createMonitor("배차 ERP");
+		long id = createMonitor("업무 서버");
 		process(success(id)); // UNKNOWN → UP (이벤트 없음)
 		process(failure(id, FailureReason.TIMEOUT));
 		process(failure(id, FailureReason.TIMEOUT));
@@ -174,7 +174,7 @@ class ProcessorTests {
 		List<MonitorStatusChangedMessage> down = publishedEvents(id);
 		assertThat(down).hasSize(1);
 		MonitorStatusChangedMessage event = down.get(0);
-		assertThat(event.monitorName()).isEqualTo("배차 ERP");
+		assertThat(event.monitorName()).isEqualTo("업무 서버");
 		assertThat(event.previousStatus()).isEqualTo(MonitorStatus.UP);
 		assertThat(event.currentStatus()).isEqualTo(MonitorStatus.DOWN);
 		assertThat(event.failureReason()).isEqualTo(FailureReason.TIMEOUT);

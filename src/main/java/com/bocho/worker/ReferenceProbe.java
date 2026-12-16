@@ -18,7 +18,7 @@ import com.bocho.monitor.MonitorType;
 /**
  * 끊김 감지용 기준 대상 확인 (TCP·PING). 모니터 확인과 같은 {@link TcpChecker}·{@link PingChecker}를 쓰되 두 가지가 다르다:
  * <ul>
- * <li><b>내부 주소 차단(SSRF 검사)을 하지 않는다</b> — 기준 대상은 관리자가 설정 파일에 넣는 값이라 회사 게이트웨이 같은 내부 주소도 받아야 한다.
+ * <li><b>내부 주소 차단(SSRF 검사)을 하지 않는다</b> — 기준 대상은 관리자가 설정 파일에 넣는 값이라 공유기·게이트웨이 같은 내부 주소도 받아야 한다.
  * 화면·API로 등록하는 모니터는 지금처럼 {@link CheckRunner}가 막는다</li>
  * <li>Kafka를 거치지 않고 부른 쪽에서 바로 성공·실패만 받는다</li>
  * </ul>

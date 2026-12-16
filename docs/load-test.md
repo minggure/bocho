@@ -1,6 +1,6 @@
 # 부하 테스트: 모니터 1,000개 동시 처리
 
-> 2026-12-15, 개발 PC 한 대. 감시 대상은 **같은 Docker 망 안의 가짜 서버**(`loadtest/target.py`)만 썼다. 외부 사이트·회사 서버에는 요청을 보내지 않았다.
+> 2026-12-15, 개발 PC 한 대. 감시 대상은 **같은 Docker 망 안의 가짜 서버**(`loadtest/target.py`)만 썼다. 외부 사이트·실제 서버에는 요청을 보내지 않았다.
 
 ## 요약
 
@@ -18,7 +18,7 @@
 | 항목 | 값 |
 |---|---|
 | PC | Windows 11, Docker Desktop(WSL 2) — Docker에 메모리 **1.9GB**, CPU 20개 |
-| 구성 | `docker-compose.server.yml` + `loadtest/docker-compose.loadtest.yml` (프로젝트 이름 `bocho-loadtest`, 실사용과 볼륨 분리) |
+| 구성 | `docker-compose.server.yml` + `loadtest/docker-compose.loadtest.yml` (프로젝트 이름 `bocho-loadtest`, 일반 실행과 볼륨 분리) |
 | 앱 | 이 저장소의 Docker 이미지, 컨테이너 메모리 상한 768MiB(힙 70%), 설정 기본값(스케줄러 1초마다 최대 500개, 워커 동시 200, 가상 스레드) |
 | Kafka | 4.4 한 대, 힙 384MB, 토픽 파티션 3개 |
 | 가짜 대상 | Python `ThreadingHTTPServer` 컨테이너. 시험 환경에서만 내부 주소 감시 허용(`BOCHO_ALLOW_PRIVATE_TARGETS=true`), 끊김 감지 기준도 가짜 대상 |
@@ -93,7 +93,7 @@
 - 10분 한 번만 돌렸다. 하루 이상 돌릴 때의 메모리 변화, 30일 보관 기록이 쌓였을 때의 DB 크기는 재지 않았다.
 - **가상 스레드와 일반 스레드 풀 비교는 하지 않았다**(선택 항목).
 - 모니터 수를 더 늘려 한계(지연이 1초를 넘는 지점)를 찾지는 않았다. 위 4번의 몰림 때문에, 실제로는 같은 수라도 등록 시각이 퍼져 있으면 더 여유가 있다.
-- 실사용 PC(Docker 메모리 4GB 권장)와 이 PC(1.9GB)의 수치는 다를 수 있다.
+- 설치 안내대로 꾸린 PC(Docker 메모리 4GB 권장)와 이 PC(1.9GB)의 수치는 다를 수 있다.
 
 ## 다시 돌리기 (PowerShell, 저장소 폴더에서)
 

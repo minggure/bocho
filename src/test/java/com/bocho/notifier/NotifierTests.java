@@ -181,10 +181,10 @@ class NotifierTests {
 
 	@Test
 	void downThenRecoverySendsRedThenGreenEmbed() throws Exception {
-		long id = createMonitor("배차 ERP", WEBHOOK);
-		MonitorStatusChangedMessage down = down(id, "배차 ERP", FailureReason.TIMEOUT, "응답 없음 (5초)");
+		long id = createMonitor("업무 서버", WEBHOOK);
+		MonitorStatusChangedMessage down = down(id, "업무 서버", FailureReason.TIMEOUT, "응답 없음 (5초)");
 		send(down);
-		send(recovery(id, "배차 ERP", 243L));
+		send(recovery(id, "업무 서버", 243L));
 
 		List<FakeDiscordServer.Received> got = DISCORD.await(2, Duration.ofSeconds(20));
 		assertThat(got).hasSize(2);
@@ -192,7 +192,7 @@ class NotifierTests {
 		assertThat(got.get(0).uri()).isEqualTo("/api/webhooks/123456789012345678/" + TOKEN); // 경로 그대로
 		String downBody = got.get(0).body();
 		assertThat((String) JsonPath.read(downBody, "$.username")).isEqualTo("Bocho");
-		assertThat((String) JsonPath.read(downBody, "$.embeds[0].title")).isEqualTo("🔴 [장애] 배차 ERP");
+		assertThat((String) JsonPath.read(downBody, "$.embeds[0].title")).isEqualTo("🔴 [장애] 업무 서버");
 		assertThat((Integer) JsonPath.read(downBody, "$.embeds[0].color")).isEqualTo(DiscordMessages.RED);
 		assertThat(fields(downBody)).containsEntry("대상", "127.0.0.1:1")
 			.containsEntry("방식", "TCP")
@@ -204,7 +204,7 @@ class NotifierTests {
 			.isEqualTo("Bocho 서버 감시 · 원문: 응답 없음 (5초)");
 
 		String upBody = got.get(1).body();
-		assertThat((String) JsonPath.read(upBody, "$.embeds[0].title")).isEqualTo("🟢 [복구] 배차 ERP");
+		assertThat((String) JsonPath.read(upBody, "$.embeds[0].title")).isEqualTo("🟢 [복구] 업무 서버");
 		assertThat((Integer) JsonPath.read(upBody, "$.embeds[0].color")).isEqualTo(DiscordMessages.GREEN);
 		assertThat(fields(upBody)).containsEntry("장애 시간", "4분 3초")
 			.containsEntry("복구 시각", "2026-12-09 12:04:03 (한국 시간)");
@@ -340,7 +340,7 @@ class NotifierTests {
 	@Test
 	void downIsDeliveredAfterTwoMinuteOutageAndRecoveryFollows() throws Exception {
 		long id = createMonitor("순서", hook(7002));
-		DISCORD.always("/7002/", 503, ""); // 디스코드(또는 회사 인터넷) 끊김
+		DISCORD.always("/7002/", 503, ""); // 디스코드(또는 감시하는 쪽 인터넷) 끊김
 		MonitorStatusChangedMessage down = down(id, "순서", FailureReason.TIMEOUT, null);
 		send(down);
 		awaitAttempts(down.eventId(), 1);

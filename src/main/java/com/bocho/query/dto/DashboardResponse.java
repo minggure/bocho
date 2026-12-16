@@ -43,7 +43,7 @@ public record DashboardResponse(
 	@Schema(description = "모니터 한 줄")
 	public record MonitorSummary(
 			@Schema(example = "1") long id,
-			@Schema(example = "ERP 1호기") String name,
+			@Schema(example = "웹 서버 1호기") String name,
 			@Schema(example = "HTTP") MonitorType type,
 			@Schema(example = "http://10.0.0.11:8080/health") String target,
 			@Schema(description = "UP / DOWN / UNKNOWN (정지 중이면 정지 직전 상태)", example = "UP") MonitorStatus status,
