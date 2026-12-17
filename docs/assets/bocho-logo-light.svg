@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="256" viewBox="0 0 960 256">
+<g transform="scale(.5)"><defs><linearGradient id="alightbg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e293b"/><stop offset="1" stop-color="#111827"/></linearGradient></defs>
+<rect x="24" y="24" width="464" height="464" rx="112" fill="url(#alightbg)" stroke="#334155" stroke-width="4"/><defs><linearGradient id="alightsh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1d4ed8"/></linearGradient></defs>
+<path d="M256 92 L388 142 V250 C388 336 330 394 256 424 C182 394 124 336 124 250 V142 Z" fill="url(#alightsh)"/>
+<path d="M256 92 L388 142 V250 C388 336 330 394 256 424" fill="none" stroke="#93c5fd" stroke-opacity=".35" stroke-width="6"/>
+<polyline points="88,262 178,262 206,206 240,326 274,168 302,262 352,262" fill="none" stroke="#fff" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="392" cy="262" r="40" fill="#ef4444" opacity=".25"/>
+<circle cx="392" cy="262" r="26" fill="#ef4444" stroke="#fff" stroke-width="8"/></g>
+<text x="284" y="168" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif" font-size="128" font-weight="800" fill="#111827" letter-spacing="-2">Bocho</text>
+<text x="680" y="168" font-family="'Segoe UI','Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif" font-size="112" font-weight="700" fill="#2563eb">보초</text></svg>

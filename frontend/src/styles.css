@@ -41,7 +41,8 @@ code { background: #f3f4f6; padding: 0.1rem 0.35rem; border-radius: 4px; }
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;
   padding: 0.7rem 1.5rem; background: #111827; color: #fff;
 }
-.brand { color: #fff; font-weight: 700; font-size: 1.15rem; }
+.brand { color: #fff; font-weight: 700; font-size: 1.15rem; display: inline-flex; align-items: center; gap: 0.45rem; }
+.brand-logo { display: block; }
 .brand span { color: #9ca3af; font-weight: 400; font-size: 0.9rem; }
 .topbar nav { display: flex; gap: 1rem; align-items: center; }
 .topbar nav a { color: #d1d5db; }

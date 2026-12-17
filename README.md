@@ -1,6 +1,5 @@
 <div align="center">
-  <h1>Bocho (보초)</h1>
-  <p><strong>멈추면 먼저 알려 주는 서버 보초</strong></p>
+  <img src="docs/assets/bocho-banner.png" alt="Bocho 보초 — 멈추면 먼저 알려 주는 서버 보초" width="720">
 
 [![CI](https://github.com/minggure/bocho/actions/workflows/ci.yml/badge.svg)](https://github.com/minggure/bocho/actions/workflows/ci.yml)
 

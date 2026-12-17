@@ -12,7 +12,8 @@ export default function App() {
     <>
       <header className="topbar">
         <Link to="/" className="brand">
-          🛡️ Bocho <span>보초</span>
+          <img src="/favicon.svg" alt="" width="26" height="26" className="brand-logo" />
+          Bocho <span>보초</span>
         </Link>
         <nav>
           <NavLink to="/" end>
